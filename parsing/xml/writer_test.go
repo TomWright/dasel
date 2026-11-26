@@ -378,3 +378,58 @@ func TestXmlWriter_Write_NonStringScalars(t *testing.T) {
 		}
 	}
 }
+
+func TestXmlWriter_Write_RejectsTopLevelNonStringScalars(t *testing.T) {
+	for _, input := range []string{"3", "1.5", "true", "false", "0"} {
+		t.Run(input, func(t *testing.T) {
+			r, err := jsonfmt.JSON.NewReader(parsing.DefaultReaderOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := r.Read([]byte(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := xml.XML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := w.Write(data)
+			if err == nil {
+				t.Fatalf("expected top-level scalar rejection, got %q", got)
+			}
+			if len(got) != 0 {
+				t.Fatalf("expected no output on error, got %q", got)
+			}
+		})
+	}
+}
+
+func TestXmlWriter_Write_NestedZeroAndFalse(t *testing.T) {
+	for _, tt := range []struct{ input, want string }{
+		{`{"a":{"i":0,"b":false}}`, "<a>\n  <i>0</i>\n  <b>false</b>\n</a>\n"},
+		{`[0,false]`, "<root>0</root>\n\n<root>false</root>\n"},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			r, err := jsonfmt.JSON.NewReader(parsing.DefaultReaderOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := r.Read([]byte(tt.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := xml.XML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := w.Write(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("want %q, got %q", tt.want, got)
+			}
+		})
+	}
+}
