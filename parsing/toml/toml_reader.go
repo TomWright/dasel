@@ -28,6 +28,10 @@ const (
 	tomlTableStyleStandard = "standard"
 	tomlTableStyleArray    = "array"
 	tomlTableStyleInline   = "inline"
+
+	// tomlDateTimeKey marks a string read from a TOML date, time or datetime,
+	// so the writer can write it back as one instead of as a quoted string.
+	tomlDateTimeKey = "toml_datetime"
 )
 
 type tomlReader struct{}
@@ -155,14 +159,10 @@ func (j *tomlReader) readNode(p *unstable.Parser, n *unstable.Node) (string, *mo
 			return "", nil, err
 		}
 		return "", model.NewIntValue(int64(i64)), nil
-	case unstable.LocalDate:
-		return "", model.NewStringValue(string(n.Data)), nil
-	case unstable.LocalTime:
-		return "", model.NewStringValue(string(n.Data)), nil
-	case unstable.LocalDateTime:
-		return "", model.NewStringValue(string(n.Data)), nil
-	case unstable.DateTime:
-		return "", model.NewStringValue(string(n.Data)), nil
+	case unstable.LocalDate, unstable.LocalTime, unstable.LocalDateTime, unstable.DateTime:
+		v := model.NewStringValue(string(n.Data))
+		v.SetMetadataValue(tomlDateTimeKey, true)
+		return "", v, nil
 	default:
 		return "", nil, fmt.Errorf("unhandled node kind: %s", n.Kind.String())
 	}
