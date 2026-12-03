@@ -206,6 +206,9 @@ func goTypeAndValue(v *model.Value) (reflect.Type, reflect.Value, error) {
 		if err != nil {
 			return nil, reflect.Value{}, err
 		}
+		if dt, ok := tomlDateTime(v, s); ok {
+			return reflect.TypeOf(dt), reflect.ValueOf(dt), nil
+		}
 		return reflect.TypeOf(""), reflect.ValueOf(s), nil
 	case model.TypeInt:
 		i, err := v.IntValue()
@@ -322,4 +325,23 @@ func goTypeAndValue(v *model.Value) (reflect.Type, reflect.Value, error) {
 		s := fmt.Sprintf("%v", v.Interface())
 		return reflect.TypeOf(""), reflect.ValueOf(s), nil
 	}
+}
+
+// tomlDateTime decodes a string that was read from a TOML date, time or
+// datetime back into the go-toml type for it (time.Time, LocalDate,
+// LocalTime or LocalDateTime), so it is written without quotes.
+func tomlDateTime(v *model.Value, s string) (any, bool) {
+	if marked, ok := v.MetadataValue(tomlDateTimeKey); !ok || marked != true {
+		return nil, false
+	}
+	var doc struct {
+		V any `toml:"v"`
+	}
+	if err := pkg.Unmarshal([]byte("v = "+s), &doc); err != nil || doc.V == nil {
+		return nil, false
+	}
+	if _, isString := doc.V.(string); isString {
+		return nil, false
+	}
+	return doc.V, true
 }
