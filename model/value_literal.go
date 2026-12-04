@@ -83,6 +83,13 @@ func (v *Value) StringIndexRange(start, end int) (*Value, error) {
 		end = l + end
 	}
 
+	if start < 0 || start >= l {
+		return nil, SliceIndexOutOfRange{Index: start}
+	}
+	if end < 0 || end >= l {
+		return nil, SliceIndexOutOfRange{Index: end}
+	}
+
 	resBytes := make([]rune, 0)
 
 	if start > end {
