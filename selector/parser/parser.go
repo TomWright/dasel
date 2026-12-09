@@ -7,9 +7,14 @@ import (
 	"github.com/tomwright/dasel/v3/selector/lexer"
 )
 
+// maxExpressionDepth is the maximum expression nesting depth - prevents stack overflow from deeply nested selectors.
+const maxExpressionDepth = 10_000
+
 type Parser struct {
 	tokens lexer.Tokens
 	i      int
+	// depth is the number of parseExpression calls currently on the stack.
+	depth int
 }
 
 func NewParser(tokens lexer.Tokens) *Parser {
@@ -85,6 +90,14 @@ func (p *Parser) Parse() (ast.Expr, error) {
 }
 
 func (p *Parser) parseExpression(bp bindingPower) (left ast.Expr, err error) {
+	// Every nested construct (groups, arrays, objects, function args, unary
+	// operators, etc) recurses through here, so this one guard bounds them all.
+	if p.depth > maxExpressionDepth {
+		return nil, ErrMaxDepthExceeded
+	}
+	p.depth++
+	defer func() { p.depth-- }()
+
 	if p.hasToken() && slices.Contains(rightDenotationTokens, p.current().Kind) {
 		unary := ast.UnaryExpr{
 			Operator: p.current(),
