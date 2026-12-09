@@ -1,5 +1,7 @@
 package model
 
+import "errors"
+
 // Compare compares two values.
 func (v *Value) Compare(other *Value) (int, error) {
 	eq, err := v.Equal(other)
@@ -253,6 +255,10 @@ func (v *Value) EqualTypeValue(other *Value) (bool, error) {
 			}
 			valB, err := other.GetMapKey(key)
 			if err != nil {
+				var missingKey MapKeyNotFound
+				if errors.As(err, &missingKey) {
+					return false, nil
+				}
 				return false, err
 			}
 			equal, err := valA.EqualTypeValue(valB)
