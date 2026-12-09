@@ -3,6 +3,7 @@ package yaml
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -89,6 +90,12 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			res.Value = ".nan"
 		default:
 			res.Value = fmt.Sprintf("%g", v)
+			// %g writes whole numbers without a decimal point, e.g. 72, which
+			// resolves as an int. go-yaml drops the !!float tag in that case
+			// rather than keeping it, so add .0 to keep the value a float.
+			if !strings.ContainsAny(res.Value, ".eE") {
+				res.Value += ".0"
+			}
 		}
 		res.Tag = "!!float"
 	case model.TypeMap:
