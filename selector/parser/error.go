@@ -1,10 +1,14 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/tomwright/dasel/v3/selector/lexer"
 )
+
+// ErrMaxDepthExceeded is returned when selector nesting depth exceeds maxExpressionDepth.
+var ErrMaxDepthExceeded = errors.New("selector nesting depth exceeded")
 
 type PositionalError struct {
 	Position int
