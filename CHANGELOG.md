@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `len` and `indexOf` count characters in a string rather than bytes, the same as string ranges and `reverse`. A non-ASCII string gave numbers that were too big, e.g. `len("日本語")` returned `9`, so `$this[0:len($this)-1]` failed with `slice index out of range`, and `$this[indexOf($this, "@")+1:]` on `"josé@example.com"` returned `"xample.com"` ([#596](https://github.com/TomWright/dasel/issues/596)).
+
 ## [v3.12.0] - 2026-12-09
 
 ### Added

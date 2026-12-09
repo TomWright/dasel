@@ -19,4 +19,13 @@ func TestFuncLen(t *testing.T) {
 		s:   `len("hello")`,
 		out: model.NewIntValue(5),
 	}.run)
+	t.Run("non-ascii string", testCase{
+		s:   `len("日本語")`,
+		out: model.NewIntValue(3),
+	}.run)
+	t.Run("matches range end", testCase{
+		in:  model.NewStringValue("日本語"),
+		s:   `$this[0:len($this)-1]`,
+		out: model.NewStringValue("日本語"),
+	}.run)
 }

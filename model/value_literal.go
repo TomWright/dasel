@@ -3,6 +3,7 @@ package model
 import (
 	"reflect"
 	"slices"
+	"unicode/utf8"
 )
 
 func newPtr() reflect.Value {
@@ -56,13 +57,14 @@ func (v *Value) StringValue() (string, error) {
 	return unpacked.value.String(), nil
 }
 
-// StringLen returns the length of the string.
+// StringLen returns the number of characters (runes) in the string.
+// This matches the indexes used by StringIndexRange.
 func (v *Value) StringLen() (int, error) {
 	val, err := v.StringValue()
 	if err != nil {
 		return 0, err
 	}
-	return len(val), nil
+	return utf8.RuneCountInString(val), nil
 }
 
 // StringIndexRange returns a new string containing the values between the start and end indexes.
