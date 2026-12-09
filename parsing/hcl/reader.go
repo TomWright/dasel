@@ -25,6 +25,10 @@ type hclReader struct {
 // Reads the HCL data into a model that follows the HCL JSON spec.
 // See https://github.com/hashicorp/hcl/blob/main/json%2Fspec.md
 func (r *hclReader) Read(data []byte) (*model.Value, error) {
+	if err := checkDepth(data); err != nil {
+		return nil, err
+	}
+
 	f, _ := hclsyntax.ParseConfig(data, "input", hcl.InitialPos)
 
 	body, ok := f.Body.(*hclsyntax.Body)
