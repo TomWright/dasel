@@ -11,6 +11,14 @@ func TestLiteral(t *testing.T) {
 		s:   `"hello"`,
 		out: model.NewStringValue("hello"),
 	}.run)
+	t.Run("non-ascii string", testCase{
+		s:   `"Ägir"`,
+		out: model.NewStringValue("Ägir"),
+	}.run)
+	t.Run("non-ascii string followed by more tokens", testCase{
+		s:   `"Ägir" == "Ägir" && true`,
+		out: model.NewBoolValue(true),
+	}.run)
 	t.Run("int", testCase{
 		s:   `123`,
 		out: model.NewIntValue(123),

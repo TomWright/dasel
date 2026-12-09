@@ -78,6 +78,11 @@ func TestExecuteSelector_HappyPath(t *testing.T) {
 			s:   `name.first`,
 			out: model.NewStringValue("Tom"),
 		}.run)
+		t.Run("non-ascii property", testCase{
+			in:  model.NewValue(orderedmap.NewMap().Set("名前", "Tom")),
+			s:   `名前`,
+			out: model.NewStringValue("Tom"),
+		}.run)
 		t.Run("concat with grouping", testCase{
 			in:  inputMap(),
 			s:   `title + " " + (name.first) + " " + (name.last)`,
