@@ -36,7 +36,7 @@ func TestHCLReader_ParseErrors(t *testing.T) {
 		"attribute redefined":        "a = 1\na = 2\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			read(t, input)
+			_ = read(t, input)
 		})
 	}
 
