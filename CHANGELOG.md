@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Integer division and modulo by zero return an `integer division by zero` error instead of panicking, e.g. `1 / 0` or `5 % 0`. Float division is unchanged.
 - Writing a list of tables as the top level value now emits a valid inline array of tables (e.g. `[{a = 1}, {a = 2}]`) instead of table headers with an empty key.
 - The JSON reader accepts numbers written in exponent notation without a fraction, e.g. `1e3` or `1E-2`. These are valid JSON but the reader only treated a number as a float when it contained a `.`, so it tried to parse the exponent form as an integer and failed with `strconv.ParseInt: invalid syntax`.
+- The XML writer writes int, float and bool values as child elements. It only accepted strings, so converting e.g. `{"a":{"b":1}}` to XML failed with `xml writer does not support value type: int`. Floats use the same formatting as attributes, and `null` values are still rejected.
 - A multi-byte `csv-delimiter` is decoded as a rune rather than a byte. `--rw-flag csv-delimiter=§` used to take the first byte of the encoding, so nothing split on read and the write side emitted a mangled separator. A delimiter that isn't exactly one character is now rejected instead of silently truncated.
 - Comparing two maps that have the same number of keys but different key names returns `false` instead of failing with `map key not found`, e.g. `{"a":1} == {"b":1}`.
 
