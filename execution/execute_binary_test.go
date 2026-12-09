@@ -145,6 +145,13 @@ func TestBinary(t *testing.T) {
 				s:    `one == one`,
 				out:  model.NewBoolValue(true),
 			}.run)
+			t.Run("maps with different keys", testCase{
+				in: model.NewValue(orderedmap.NewMap().
+					Set("left", orderedmap.NewMap().Set("a", 1)).
+					Set("right", orderedmap.NewMap().Set("b", 1))),
+				s:   `left == right`,
+				out: model.NewBoolValue(false),
+			}.run)
 			t.Run("not equal", testCase{
 				inFn: in,
 				s:    `one != one`,
