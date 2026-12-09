@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TOML reader accepts `+nan` and `-nan`. They are valid TOML floats but were passed to `strconv.ParseFloat`, which only accepts an unsigned `nan`, so reading them failed with `invalid syntax`.
 - The HCL reader keeps attributes in the order they appear in the input. hclsyntax stores them in a map, so they came out in a different order on each run, which also made converted output differ from run to run.
 - The HCL reader returns an error for invalid HCL instead of a partial document. Parse errors from hclsyntax were ignored, so e.g. `a = 1 b = 2` was read as `{"a": 1}` and an unclosed block was read up to the point it broke off, with exit code 0. Errors include the position, e.g. `input:1,7-8: Missing newline after argument`. This also applies to HCL1 syntax that HCL2 does not accept, such as quoted argument names or setting the same argument twice, which used to be partly read.
+- The HCL writer returns an error for NaN and infinity, which HCL has no way to represent, e.g. `hcl cannot represent NaN`. Writing NaN used to panic with `Float.SetFloat64(NaN)`, and infinity was written as `+Inf` or `-Inf`, which isn't valid HCL and can't be read back as a number.
 
 ### Security
 
