@@ -31,7 +31,12 @@ func (r *hclReader) Read(data []byte) (*model.Value, error) {
 		return nil, err
 	}
 
-	f, _ := hclsyntax.ParseConfig(data, "input", hcl.InitialPos)
+	f, diags := hclsyntax.ParseConfig(data, "input", hcl.InitialPos)
+	// ParseConfig returns whatever it managed to parse alongside any errors, so
+	// they must be checked or invalid input reads as a partial document.
+	if diags.HasErrors() {
+		return nil, diags
+	}
 
 	body, ok := f.Body.(*hclsyntax.Body)
 	if !ok {
