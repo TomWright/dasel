@@ -480,3 +480,34 @@ func TestTomlWriter_TopLevelKeysNeedingQuotes(t *testing.T) {
 		})
 	}
 }
+
+func TestTomlWriter_DateTimesStayUnquoted(t *testing.T) {
+	doc := []byte(`odt = 1979-05-27T07:32:00Z
+ldt = 1979-05-27T07:32:00
+ld = 1979-05-27
+lt = 07:32:00
+`)
+
+	reader, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatalf("unexpected error creating reader: %v", err)
+	}
+	writer, err := toml.TOML.NewWriter(parsing.DefaultWriterOptions())
+	if err != nil {
+		t.Fatalf("unexpected error creating writer: %v", err)
+	}
+
+	v, err := reader.Read(doc)
+	if err != nil {
+		t.Fatalf("failed to read doc: %v", err)
+	}
+
+	out, err := writer.Write(v)
+	if err != nil {
+		t.Fatalf("failed to write doc: %v", err)
+	}
+
+	if string(out) != string(doc) {
+		t.Fatalf("expected:\n%s\ngot:\n%s", string(doc), string(out))
+	}
+}

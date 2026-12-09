@@ -1,7 +1,6 @@
 package lexer
 
 import (
-	"strings"
 	"unicode"
 
 	"github.com/tomwright/dasel/v3/internal/ptr"
@@ -9,15 +8,16 @@ import (
 
 type Tokenizer struct {
 	i      int
-	src    string
+	src    []rune
 	srcLen int
 }
 
 func NewTokenizer(src string) *Tokenizer {
+	runes := []rune(src)
 	return &Tokenizer{
 		i:      0,
-		src:    src,
-		srcLen: len([]rune(src)),
+		src:    runes,
+		srcLen: len(runes),
 	}
 }
 
@@ -116,7 +116,7 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 				p.src[pos] == '_') {
 				pos++
 			}
-			return NewToken(Variable, p.src[p.i+1:pos], p.i, pos-p.i), nil
+			return NewToken(Variable, string(p.src[p.i+1:pos]), p.i, pos-p.i), nil
 		}
 		return NewToken(Dollar, "$", p.i, 1), nil
 	case '=':
@@ -262,9 +262,11 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 			if pos+(l-1) >= p.srcLen {
 				return nil
 			}
-			other := p.src[pos : pos+l]
-			if m != other && (!caseInsensitive || !strings.EqualFold(m, other)) {
-				return nil
+			for i, r := range m {
+				c := p.src[pos+i]
+				if c != r && (!caseInsensitive || unicode.ToLower(c) != unicode.ToLower(r)) {
+					return nil
+				}
 			}
 
 			if pos+(l) < p.srcLen && (unicode.IsLetter(rune(p.src[pos+l])) || unicode.IsDigit(rune(p.src[pos+l]))) {
@@ -272,7 +274,7 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 				return nil
 			}
 
-			return ptr.To(NewToken(kind, other, pos, l))
+			return ptr.To(NewToken(kind, string(p.src[pos:pos+l]), pos, l))
 		}
 
 		matchRegexPattern := func(pos int) (*Token, error) {
@@ -288,7 +290,7 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 				return nil, &UnexpectedEOFError{Pos: pos}
 			}
 			pos++
-			return ptr.To(NewToken(RegexPattern, p.src[start+2:pos-1], start, pos-start)), nil
+			return ptr.To(NewToken(RegexPattern, string(p.src[start+2:pos-1]), start, pos-start)), nil
 		}
 
 		if t := matchStr(pos, "null", true, Null); t != nil {
@@ -371,7 +373,7 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 					pos++
 				}
 			}
-			return NewToken(Number, p.src[p.i:pos], p.i, pos-p.i), nil
+			return NewToken(Number, string(p.src[p.i:pos]), p.i, pos-p.i), nil
 		}
 
 		if unicode.IsLetter(rune(p.src[pos])) || p.src[pos] == '_' {
@@ -380,7 +382,7 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 				p.src[pos] == '_') {
 				pos++
 			}
-			return NewToken(Symbol, p.src[p.i:pos], p.i, pos-p.i), nil
+			return NewToken(Symbol, string(p.src[p.i:pos]), p.i, pos-p.i), nil
 		}
 
 		return Token{}, &UnexpectedTokenError{
