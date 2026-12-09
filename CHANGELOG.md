@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v3.12.0] - 2026-12-09
+
 ### Added
 
 - New `plain` output format for writing a scalar as an unquoted string, e.g. `dasel -i json -o plain 'name'` prints `world` rather than `"world"`. Maps and slices have no plain representation and are rejected with an error. Output only - there is no `plain` reader, since plain text carries no structure. Multi-document input writes one value per line.
@@ -14,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Updated `github.com/pelletier/go-toml/v2` to v2.4.3, which includes the fixes from [GHSA-frc4-6h9q-39fq](https://github.com/pelletier/go-toml/security/advisories/GHSA-frc4-6h9q-39fq) ([#550](https://github.com/TomWright/dasel/issues/550)).
-- Upgrade go-yaml from rc.3 to [rc.7](go.yaml.in/yaml/v4@v4.0.0-rc.7).
-- Updated `github.com/goccy/go-json` from v0.10.6 to v0.12.0. Truncated literals such as `nul` or `tru` are rejected rather than read as `null` and `true`, and the JSON writer escapes backspace and form feed as `` and `` rather than `` and ``.
+- Upgrade go-yaml from rc.3 to [rc.7](https://pkg.go.dev/go.yaml.in/yaml/v4@v4.0.0-rc.7).
+- Updated `github.com/goccy/go-json` from v0.10.6 to v0.12.0. Truncated literals such as `nul` or `tru` are rejected rather than read as `null` and `true`, and the JSON writer escapes backspace and form feed as `\b` and `\f` rather than `\u0008` and `\u000c`.
 - Checking whether a value is a string, int, float, bool, map or slice no longer allocates a new value, which cuts allocations when reading, writing and querying documents.
 
 ### Fixed
@@ -955,7 +957,8 @@ See [documentation](https://daseldocs.tomwright.me) for all changes.
 
 - Everything!
 
-[unreleased]: https://github.com/TomWright/dasel/compare/v3.11.2...HEAD
+[unreleased]: https://github.com/TomWright/dasel/compare/v3.12.0...HEAD
+[v3.12.0]: https://github.com/TomWright/dasel/compare/v3.11.2...v3.12.0
 [v3.11.2]: https://github.com/TomWright/dasel/compare/v3.11.1...v3.11.2
 [v3.11.1]: https://github.com/TomWright/dasel/compare/v3.11.0...v3.11.1
 [v3.11.0]: https://github.com/TomWright/dasel/compare/v3.10.1...v3.11.0
