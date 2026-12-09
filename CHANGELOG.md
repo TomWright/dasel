@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Fixed stack overflow (unrecoverable `fatal error`) in the KDL reader when parsing deeply nested children blocks ([GHSA-v72w-jh9m-fv4r](https://github.com/TomWright/dasel/security/advisories/GHSA-v72w-jh9m-fv4r)). The KDL parser is mutually recursive over children blocks (`parseDocument` -> `parseNode` -> `parseNodeEntries` -> `parseDocument`) and was missed when the JSON and XML readers gained depth caps. It now enforces the same 10,000-level nesting limit and returns a clean error (`ErrKDLMaxDepthExceeded`) instead of crashing the process. Both recursion sites are covered, including the slashdashed (`/-{ }`) children block.
+- Fixed stack overflow (unrecoverable `fatal error`) in the selector parser when parsing deeply nested selectors, e.g. hundreds of thousands of nested `(` ([GHSA-x8h3-f384-w6mq](https://github.com/TomWright/dasel/security/advisories/GHSA-x8h3-f384-w6mq)). Groups, arrays, objects, function arguments and unary operators all recurse through `parseExpression` with no limit. This was reachable with untrusted data as well as untrusted selectors, because the `dasel` reader (`-i dasel`) parses its input as a selector. The parser now enforces the same 10,000-level nesting limit as the JSON, XML and KDL readers and returns a clean error (`parser.ErrMaxDepthExceeded`) instead of crashing the process.
 
 ## [v3.11.2] - 2026-06-27
 
