@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The JSON reader rejects missing, extra and misplaced commas and colons inside objects and arrays, e.g. `[1 2]`, `[1,]`, `{"a" 1}` or `{"a":1,"b"}`. These used to be read without an error, and could drop a key (`{"a"}` was read as `{}`) or pair a key with the wrong value (`{"a":1 "b" "c"}` was read as `{"a":1,"b":"c"}`) ([#575](https://github.com/TomWright/dasel/issues/575)).
 - The TOML reader returns an error for invalid TOML instead of an empty or partial document. The parser stopped at a syntax error but the error was never checked, so input such as `a = 0xg` or an unclosed `[table` was read as `{}`, or as whatever came before the error, with exit code 0. Errors include the line and column, e.g. `line 3, column 5: unexpected character U+003D '=' at start of value`.
 - The TOML reader accepts `+nan` and `-nan`. They are valid TOML floats but were passed to `strconv.ParseFloat`, which only accepts an unsigned `nan`, so reading them failed with `invalid syntax`.
+- The HCL reader keeps attributes in the order they appear in the input. hclsyntax stores them in a map, so they came out in a different order on each run, which also made converted output differ from run to run.
 
 ### Security
 
