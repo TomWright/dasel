@@ -680,7 +680,7 @@ func TestTomlReader_InvalidDocuments(t *testing.T) {
 		"= 1",
 	} {
 		t.Run(input, func(t *testing.T) {
-			read(t, input)
+			_ = read(t, input)
 		})
 	}
 
