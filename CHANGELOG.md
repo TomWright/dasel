@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comparing two maps that have the same number of keys but different key names returns `false` instead of failing with `map key not found`, e.g. `{"a":1} == {"b":1}`.
 - The CSV writer handles rows with different keys. The header is now every key across all rows, and a missing key is an empty cell. A key absent from the first row used to be dropped silently, and a key absent from a later row was an error.
 - TOML dates, times and datetimes stay unquoted when a TOML file is written back. They were read as plain strings, so any TOML to TOML edit wrote e.g. `date = 2024-03-01T10:00:00Z` as `date = '2024-03-01T10:00:00Z'`, which other TOML readers then load as a string.
+- The JSON reader rejects unmatched closing delimiters at the document root, e.g. `]` or `{"a":1}]`. These used to be accepted silently, discarding any input after them.
 
 ### Security
 
