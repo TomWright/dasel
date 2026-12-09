@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `github.com/pelletier/go-toml/v2` to v2.4.3, which includes the fixes from [GHSA-frc4-6h9q-39fq](https://github.com/pelletier/go-toml/security/advisories/GHSA-frc4-6h9q-39fq) ([#550](https://github.com/TomWright/dasel/issues/550)).
 - Upgrade go-yaml from rc.3 to [rc.7](go.yaml.in/yaml/v4@v4.0.0-rc.7).
+- Checking whether a value is a string, int, float, bool, map or slice no longer allocates a new value, which cuts allocations when reading, writing and querying documents.
 
 ### Fixed
 
@@ -23,10 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TOML writer no longer drops or renames top-level keys that need quoting. Keys such as `-`, `a,b`, `q"x` and the empty key were skipped, truncated at the comma, cut at the quote or renamed to `F<n>`, e.g. `{"-":1,"a,b":2}` was written as `a = 2`.
 - The JSON writer no longer escapes `<`, `>` and `&` as `\u003c`, `\u003e` and `\u0026`. That escaping is only needed when embedding JSON in HTML, so e.g. `dasel -i toml -o json` now emits `"setuptools>=77.0.3"` rather than `"setuptools\u003e=77.0.3"` ([#552](https://github.com/TomWright/dasel/issues/552)). The previous behaviour can be restored with the `json-escape=html` write flag.
 - The TOML writer no longer relies on go-toml encoding a bare value as a document root, which go-toml v2.4 rejects. Selecting a scalar or list and writing it as TOML (e.g. `dasel -i json -o toml 'hello'`) works again.
+- Integer division and modulo by zero return an `integer division by zero` error instead of panicking, e.g. `1 / 0` or `5 % 0`. Float division is unchanged.
 - Writing a list of tables as the top level value now emits a valid inline array of tables (e.g. `[{a = 1}, {a = 2}]`) instead of table headers with an empty key.
 - The JSON reader accepts numbers written in exponent notation without a fraction, e.g. `1e3` or `1E-2`. These are valid JSON but the reader only treated a number as a float when it contained a `.`, so it tried to parse the exponent form as an integer and failed with `strconv.ParseInt: invalid syntax`.
+- The XML writer writes int, float and bool values as child elements. It only accepted strings, so converting e.g. `{"a":{"b":1}}` to XML failed with `xml writer does not support value type: int`. Floats use the same formatting as attributes, and `null` values are still rejected.
 - A multi-byte `csv-delimiter` is decoded as a rune rather than a byte. `--rw-flag csv-delimiter=§` used to take the first byte of the encoding, so nothing split on read and the write side emitted a mangled separator. A delimiter that isn't exactly one character is now rejected instead of silently truncated.
 - Comparing two maps that have the same number of keys but different key names returns `false` instead of failing with `map key not found`, e.g. `{"a":1} == {"b":1}`.
+- The CSV writer handles rows with different keys. The header is now every key across all rows, and a missing key is an empty cell. A key absent from the first row used to be dropped silently, and a key absent from a later row was an error.
+- TOML dates, times and datetimes stay unquoted when a TOML file is written back. They were read as plain strings, so any TOML to TOML edit wrote e.g. `date = 2024-03-01T10:00:00Z` as `date = '2024-03-01T10:00:00Z'`, which other TOML readers then load as a string.
+- The JSON reader rejects unmatched closing delimiters at the document root, e.g. `]` or `{"a":1}]`. These used to be accepted silently, discarding any input after them.
+- The YAML reader resolves merge keys (`<<`) again, as it did in v2. `bar: {<<: *foo, two: 2}` used to be read as a map with a literal `<<` key holding a copy of `foo`, so `bar.one` was not found and the `<<` key leaked into JSON and other outputs. Merged keys now become keys of the map. Explicit keys take precedence over merged keys and, for `<<: [*a, *b]`, keys from earlier maps take precedence over later ones, as in the [YAML merge key spec](https://yaml.org/type/merge.html). A merge value that isn't a map or a sequence of maps is rejected with `ErrYamlInvalidMergeValue`. A second `<<` key in the same mapping is rejected with `ErrYamlDuplicateMergeKey`, as go-yaml does; merging several maps is written `<<: [*a, *b]`. Writing YAML still expands merges and aliases ([#285](https://github.com/TomWright/dasel/issues/285)).
 
 ### Security
 
