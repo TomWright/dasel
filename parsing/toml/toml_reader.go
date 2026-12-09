@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -167,7 +168,7 @@ func (j *tomlReader) readNode(p *unstable.Parser, n *unstable.Node) (string, *mo
 	case unstable.Bool:
 		return "", model.NewBoolValue(string(n.Data) == "true"), nil
 	case unstable.Float:
-		f, err := strconv.ParseFloat(string(n.Data), 64)
+		f, err := parseFloat(string(n.Data))
 		if err != nil {
 			return "", nil, err
 		}
@@ -399,4 +400,14 @@ func (j *tomlReader) readArrayValue(p *unstable.Parser, n *unstable.Node) (*mode
 	}
 
 	return res, nil
+}
+
+// parseFloat parses a TOML float. strconv.ParseFloat accepts everything TOML
+// allows apart from a signed nan.
+func parseFloat(s string) (float64, error) {
+	switch s {
+	case "nan", "+nan", "-nan":
+		return math.NaN(), nil
+	}
+	return strconv.ParseFloat(s, 64)
 }

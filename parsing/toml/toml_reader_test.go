@@ -2,6 +2,7 @@ package toml_test
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -694,4 +695,35 @@ func TestTomlReader_InvalidDocuments(t *testing.T) {
 			t.Fatalf("expected error to wrap *unstable.ParserError, got %T", err)
 		}
 	})
+}
+
+func TestTomlReader_SpecialFloats(t *testing.T) {
+	r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Read([]byte("a = nan\nb = +nan\nc = -nan\nd = inf\ne = +inf\nf = -inf\n"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for key, check := range map[string]func(float64) bool{
+		"a": math.IsNaN,
+		"b": math.IsNaN,
+		"c": math.IsNaN,
+		"d": func(f float64) bool { return math.IsInf(f, 1) },
+		"e": func(f float64) bool { return math.IsInf(f, 1) },
+		"f": func(f float64) bool { return math.IsInf(f, -1) },
+	} {
+		v, err := got.GetMapKey(key)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", key, err)
+		}
+		f, err := v.FloatValue()
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", key, err)
+		}
+		if !check(f) {
+			t.Errorf("%s: unexpected value %v", key, f)
+		}
+	}
 }
