@@ -1,10 +1,13 @@
 package toml_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2/unstable"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
 	"github.com/tomwright/dasel/v3/parsing/toml"
@@ -646,6 +649,49 @@ func TestTomlReader_TimeStrings(t *testing.T) {
 		}
 		if s != "1979-05-27T07:32:00-08:00" {
 			t.Fatalf("expected %q got %q", "1979-05-27T07:32:00-08:00", s)
+		}
+	})
+}
+
+func TestTomlReader_InvalidDocuments(t *testing.T) {
+	read := func(t *testing.T, input string) error {
+		t.Helper()
+		r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		got, err := r.Read([]byte(input))
+		if err == nil {
+			t.Fatalf("expected an error, got %s", got.String())
+		}
+		return err
+	}
+
+	// Each of these used to read as an empty or partial document with no error.
+	for _, input := range []string{
+		"invalid-hex-2 = 0xgabba00f1",
+		"[[agencies]] owner = \"S Cjelli\"",
+		"first = \"Tom\" last = \"Preston-Werner\"",
+		"a = 1\nb = 2\nc = = 3",
+		"a = 1\n[table\nb = 2",
+		"a = \"unterminated",
+		"a = [1, 2",
+		"a = { b = 1",
+		"= 1",
+	} {
+		t.Run(input, func(t *testing.T) {
+			read(t, input)
+		})
+	}
+
+	t.Run("error includes position", func(t *testing.T) {
+		err := read(t, "a = 1\nb = 2\nc = = 3")
+		if !strings.HasPrefix(err.Error(), "line 3, column 5: ") {
+			t.Fatalf("expected error to start with the line and column, got %q", err.Error())
+		}
+		var perr *unstable.ParserError
+		if !errors.As(err, &perr) {
+			t.Fatalf("expected error to wrap *unstable.ParserError, got %T", err)
 		}
 	})
 }

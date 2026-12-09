@@ -2,6 +2,7 @@ package toml
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -106,8 +107,26 @@ func (j *tomlReader) Read(data []byte) (*model.Value, error) {
 			// top-level value nodes are unexpected; ignore
 		}
 	}
+	// NextExpression returns false on a syntax error as well as at the end of
+	// the document, so the error must be checked or invalid input reads as a
+	// partial (often empty) document.
+	if err := p.Error(); err != nil {
+		return nil, parseError(p, err)
+	}
 
 	return root, nil
+}
+
+// parseError adds the line and column to a parser error where it can.
+func parseError(p *unstable.Parser, err error) error {
+	var perr *unstable.ParserError
+	// Range panics if the highlight is not part of the input. A non-empty
+	// highlight always is.
+	if !errors.As(err, &perr) || len(perr.Highlight) == 0 {
+		return err
+	}
+	pos := p.Shape(p.Range(perr.Highlight)).Start
+	return fmt.Errorf("line %d, column %d: %w", pos.Line, pos.Column, err)
 }
 
 // readNode parses a value node (not table/keyvalue headers).
