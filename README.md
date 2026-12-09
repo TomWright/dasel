@@ -37,7 +37,21 @@ It provides a consistent, powerful syntax to traverse and update data — making
 
 ## Installation
 
-### Direct Download
+### Homebrew (macOS/Linux)
+
+```sh
+brew install dasel
+```
+
+### Go Install
+
+```sh
+go install github.com/tomwright/dasel/v3/cmd/dasel@master
+```
+
+### Prebuilt Binaries / Direct Download
+
+Prebuilt binaries are available on the [Releases](https://github.com/TomWright/dasel/releases) page for Linux, macOS, and Windows.
 
 Download prebuilt binaries directly from GitHub releases using `curl`:
 
@@ -69,7 +83,7 @@ curl -sSLf https://github.com/TomWright/dasel/releases/latest/download/dasel_dar
 sudo mv ./dasel /usr/local/bin/dasel
 ```
 
-### Release Asset Target Mapping
+#### Release Asset Target Mapping
 
 Each release provides standalone binaries and gzip archives for supported operating systems and CPU architectures:
 
@@ -84,7 +98,7 @@ Each release provides standalone binaries and gzip archives for supported operat
 | Windows | AMD64 | `x86_64`, `amd64` | `dasel_windows_amd64.exe` |
 | Windows | 386 | `i386`, `i686` | `dasel_windows_386.exe` |
 
-### Architecture Verification
+#### Architecture Verification
 
 After downloading, verify the binary format and version:
 
@@ -92,22 +106,6 @@ After downloading, verify the binary format and version:
 file /usr/local/bin/dasel
 dasel version
 ```
-
-### Homebrew (macOS/Linux)
-
-```sh
-brew install dasel
-```
-
-### Go Install
-
-```sh
-go install github.com/tomwright/dasel/v3/cmd/dasel@master
-```
-
-### Prebuilt Binaries
-
-Prebuilt binaries are available on the [Releases](https://github.com/TomWright/dasel/releases) page for Linux, macOS, and Windows.
 
 ### Documentation
 
