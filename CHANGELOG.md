@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The XML writer writes int, float and bool values as child elements. It only accepted strings, so converting e.g. `{"a":{"b":1}}` to XML failed with `xml writer does not support value type: int`. Floats use the same formatting as attributes, and `null` values are still rejected.
 - A multi-byte `csv-delimiter` is decoded as a rune rather than a byte. `--rw-flag csv-delimiter=§` used to take the first byte of the encoding, so nothing split on read and the write side emitted a mangled separator. A delimiter that isn't exactly one character is now rejected instead of silently truncated.
 - Comparing two maps that have the same number of keys but different key names returns `false` instead of failing with `map key not found`, e.g. `{"a":1} == {"b":1}`.
+- The CSV writer handles rows with different keys. The header is now every key across all rows, and a missing key is an empty cell. A key absent from the first row used to be dropped silently, and a key absent from a later row was an error.
 
 ### Security
 
