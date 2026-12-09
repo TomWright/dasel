@@ -3,6 +3,8 @@ package hcl
 import (
 	"bytes"
 	"fmt"
+	"math"
+
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -81,7 +83,7 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 				}
 				return nil
 			}); err != nil {
-				return err
+				return fmt.Errorf("failed to encode %q: %w", kv.Key, err)
 			}
 
 			if allMaps {
@@ -139,6 +141,11 @@ func (j *hclWriter) valueToCty(v *model.Value) (cty.Value, error) {
 		val, err := v.FloatValue()
 		if err != nil {
 			return cty.Value{}, err
+		}
+		// HCL has no literal for NaN or infinity. cty panics on NaN and
+		// hclwrite would write infinity as +Inf/-Inf, which isn't valid HCL.
+		if math.IsNaN(val) || math.IsInf(val, 0) {
+			return cty.Value{}, fmt.Errorf("hcl cannot represent %v", val)
 		}
 		return cty.NumberFloatVal(val), nil
 	case model.TypeNull:
