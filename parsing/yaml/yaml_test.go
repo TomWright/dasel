@@ -474,6 +474,63 @@ bin: 10
 		})
 	})
 
+	// Whole number floats used to be written as e.g. 72, and go-yaml drops the
+	// !!float tag for those, so they were read back as ints.
+	t.Run("whole number floats", func(t *testing.T) {
+		t.Run("keep a decimal point", rwTestCase{
+			in: "a: 1.0\nb: 72.0\nc: -3.0\nd: 0.0\ne: -0.0\nf: 100000.0\n",
+		}.run)
+		t.Run("old dasel tagged", rwTestCase{
+			in:  "a: !!float 1\nb: !!float 72\n",
+			out: "a: 1.0\nb: 72.0\n",
+		}.run)
+		t.Run("fractions and exponents unchanged", rwTestCase{
+			in: "a: 1.5\nb: -0.25\nc: 1e+06\nd: 1e+21\ne: 1.5e-07\n",
+		}.run)
+		t.Run("stay floats when read back", func(t *testing.T) {
+			floats := []float64{1, 72, -3, 0, math.Copysign(0, -1), 100000, 1e6, 1e21, 1.5}
+			doc := model.NewSliceValue()
+			for _, f := range floats {
+				if err := doc.Append(model.NewFloatValue(f)); err != nil {
+					t.Fatalf("unexpected error: %s", err)
+				}
+			}
+			w, err := yaml.YAML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			out, err := w.Write(doc)
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			res, err := r.Read(out)
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			for i, want := range floats {
+				v, err := res.GetSliceIndex(i)
+				if err != nil {
+					t.Fatalf("unexpected error: %s", err)
+				}
+				if !v.IsFloat() {
+					t.Errorf("index %d: expected a float, got %s in output:\n%s", i, v.Type(), out)
+					continue
+				}
+				got, err := v.FloatValue()
+				if err != nil {
+					t.Fatalf("unexpected error: %s", err)
+				}
+				if got != want || math.Signbit(got) != math.Signbit(want) {
+					t.Errorf("index %d: expected %v, got %v", i, want, got)
+				}
+			}
+		})
+	})
+
 	t.Run("yaml 1.1 bools tagged !!bool", func(t *testing.T) {
 		t.Run("yes no on off", rwTestCase{
 			in:  "a: !!bool yes\nb: !!bool Yes\nc: !!bool YES\nd: !!bool no\ne: !!bool NO\nf: !!bool on\ng: !!bool ON\nh: !!bool off\ni: !!bool Off\n",
