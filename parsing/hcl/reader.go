@@ -1,7 +1,9 @@
 package hcl
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/gohcl"
@@ -43,7 +45,7 @@ func (r *hclReader) decodeHCLBody(body *hclsyntax.Body) (*model.Value, error) {
 	res := model.NewMapValue()
 	var err error
 
-	for _, attr := range body.Attributes {
+	for _, attr := range sortedAttributes(body.Attributes) {
 		val, err := r.decodeHCLExpr(attr.Expr)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decode attr %q: %w", attr.Name, err)
@@ -60,6 +62,19 @@ func (r *hclReader) decodeHCLBody(body *hclsyntax.Body) (*model.Value, error) {
 	}
 
 	return res, nil
+}
+
+// sortedAttributes returns the attributes in the order they appear in the input.
+// hclsyntax keeps them in a map, so ranging over it gives a random order.
+func sortedAttributes(attrs hclsyntax.Attributes) []*hclsyntax.Attribute {
+	res := make([]*hclsyntax.Attribute, 0, len(attrs))
+	for _, attr := range attrs {
+		res = append(res, attr)
+	}
+	slices.SortFunc(res, func(a, b *hclsyntax.Attribute) int {
+		return cmp.Compare(a.SrcRange.Start.Byte, b.SrcRange.Start.Byte)
+	})
+	return res
 }
 
 func (r *hclReader) decodeHCLBodyBlocks(body *hclsyntax.Body, res *model.Value) (*model.Value, error) {
