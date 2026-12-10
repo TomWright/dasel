@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/tomwright/dasel/v3/internal/cli"
+
+	// Register the CSV reader, as cmd/dasel does.
+	_ "github.com/tomwright/dasel/v3/parsing/csv"
 )
 
 func runDasel(args []string, in []byte) ([]byte, []byte, error) {
@@ -58,6 +61,22 @@ func runTest(tc testCase) func(t *testing.T) {
 			t.Errorf("expected stdout %s, got %s", string(tc.stdout), string(gotStdOut))
 		}
 	}
+}
+
+// A document read from stdin may start with a UTF-8 byte order mark, which
+// the reader trims before the format reader sees it.
+func TestRunUTF8BOM(t *testing.T) {
+	t.Run("csv from stdin", runTest(testCase{
+		args: []string{"-i", "csv", "-o", "json"},
+		in:   append([]byte{0xEF, 0xBB, 0xBF}, []byte("a,b\n1,2\n")...),
+		stdout: []byte(`[
+    {
+        "a": "1",
+        "b": "2"
+    }
+]
+`),
+	}))
 }
 
 func TestRun(t *testing.T) {
