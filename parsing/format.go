@@ -13,7 +13,11 @@ func (f Format) NewReader(options ReaderOptions) (Reader, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported reader file format: %s", f)
 	}
-	return fn(options)
+	r, err := fn(options)
+	if err != nil {
+		return nil, err
+	}
+	return bomTrimmingReader{Reader: r}, nil
 }
 
 // NewWriter creates a new writer for the format.
