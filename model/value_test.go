@@ -43,6 +43,7 @@ func TestValue_Len(t *testing.T) {
 	t.Run("string", func(t *testing.T) {
 		t.Run("empty", run(model.NewStringValue(""), 0))
 		t.Run("non-empty", run(model.NewStringValue("hello"), 5))
+		t.Run("non-ascii", run(model.NewStringValue("日本語"), 3))
 	})
 	t.Run("slice", func(t *testing.T) {
 		t.Run("empty", run(model.NewSliceValue(), 0))

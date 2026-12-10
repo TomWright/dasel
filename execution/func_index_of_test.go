@@ -27,4 +27,17 @@ func TestFuncIndexOf(t *testing.T) {
 		s:   `"hello".indexOf("")`,
 		out: model.NewIntValue(0),
 	}.run)
+	t.Run("non-ascii", testCase{
+		s:   `"josé@example.com".indexOf("@")`,
+		out: model.NewIntValue(4),
+	}.run)
+	t.Run("non-ascii substring", testCase{
+		s:   `indexOf("日本語", "語")`,
+		out: model.NewIntValue(2),
+	}.run)
+	t.Run("matches range start", testCase{
+		in:  model.NewStringValue("josé@example.com"),
+		s:   `$this[indexOf($this, "@")+1:]`,
+		out: model.NewStringValue("example.com"),
+	}.run)
 }

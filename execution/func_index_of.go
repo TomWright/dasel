@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tomwright/dasel/v3/model"
 )
 
 // FuncIndexOf is a function that returns the index of the first occurrence of a substring.
+// The index counts characters (runes), not bytes, so it can be used in a string range.
 // Returns -1 if the substring is not found.
 var FuncIndexOf = NewFunc(
 	"indexOf",
@@ -37,7 +39,12 @@ var FuncIndexOf = NewFunc(
 			}
 		}
 
-		return model.NewIntValue(int64(strings.Index(input, substr))), nil
+		i := strings.Index(input, substr)
+		if i > 0 {
+			i = utf8.RuneCountInString(input[:i])
+		}
+
+		return model.NewIntValue(int64(i)), nil
 	},
 	ValidateArgsMinMax(1, 2),
 )
