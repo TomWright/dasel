@@ -100,9 +100,6 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 		res.Tag = "!!float"
 	case model.TypeMap:
 		res.Kind = yaml.MappingNode
-		if yv.compact {
-			res.Style = yaml.FlowStyle
-		}
 		if err := yv.value.RangeMap(func(key string, val *model.Value) error {
 			keyNode := &yamlValue{value: model.NewStringValue(key), compact: yv.compact}
 			valNode := &yamlValue{value: val, compact: yv.compact}
@@ -125,9 +122,6 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 		}
 	case model.TypeSlice:
 		res.Kind = yaml.SequenceNode
-		if yv.compact {
-			res.Style = yaml.FlowStyle
-		}
 		if err := yv.value.RangeSlice(func(i int, val *model.Value) error {
 			valNode := &yamlValue{value: val, compact: yv.compact}
 			marshalledVal, err := valNode.ToNode()
@@ -145,6 +139,13 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 		res.Tag = "!!null"
 	case model.TypeUnknown:
 		return nil, fmt.Errorf("unknown type: %s", yv.value.Type())
+	}
+
+	if res.Kind == yaml.MappingNode || res.Kind == yaml.SequenceNode {
+		style, _ := yv.value.MetadataValue("yaml-style")
+		if yv.compact || style == yaml.FlowStyle {
+			res.Style = yaml.FlowStyle
+		}
 	}
 
 	return res, nil
