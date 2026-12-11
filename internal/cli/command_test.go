@@ -61,6 +61,12 @@ func runTest(tc testCase) func(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
+	t.Run("edit YAML field next to flow sequence", runTest(testCase{
+		args:   []string{"-i", "yaml", "--root", `key2 = "value7"`},
+		in:     []byte("key1: [value1,value2,value3,value4,value5]\nkey2: value6\n"),
+		stdout: []byte("key1: [value1, value2, value3, value4, value5]\nkey2: value7\n"),
+	}))
+
 	t.Run("complex set", func(t *testing.T) {
 		t.Run("set nested with spread", runTest(testCase{
 			args: []string{"-i", "json", "-o", "json", "--root", `user = {user..., name: {"first": $this.user.name, "last": "Doe"}}`},

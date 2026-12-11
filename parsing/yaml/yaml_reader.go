@@ -151,9 +151,6 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 		yv.value = model.NewNullValue()
 	case yaml.SequenceNode:
 		res := model.NewSliceValue()
-		if value.Style&yaml.FlowStyle != 0 {
-			res.SetMetadataValue("yaml-style", yaml.FlowStyle)
-		}
 		for _, item := range value.Content {
 			newItem := &yamlValue{
 				expansionDepth:    yv.expansionDepth,
@@ -232,6 +229,9 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 		}
 		yv.value = newVal.value
 		yv.value.SetMetadataValue("yaml-alias", value.Value)
+	}
+	if value.Style&yaml.FlowStyle != 0 && (value.Kind == yaml.MappingNode || value.Kind == yaml.SequenceNode) {
+		yv.value.SetMetadataValue("yaml-style", yaml.FlowStyle)
 	}
 	return nil
 }
