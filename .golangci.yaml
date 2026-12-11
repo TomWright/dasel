@@ -1,5 +1,14 @@
 version: "2"
 linters:
   default: standard
+formatters:
+  enable:
+    - gofmt
+issues:
+  # Report every issue rather than stopping at 50 per linter or 3 with the
+  # same message, so none are hidden.
+  max-issues-per-linter: 0
+  max-same-issues: 0
 run:
   timeout: 2m
+  tests: true

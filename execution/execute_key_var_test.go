@@ -229,9 +229,9 @@ func TestKeyVar(t *testing.T) {
 		s:    "map($key + $this)",
 		outFn: func() *model.Value {
 			s := model.NewSliceValue()
-			_ = s.Append(model.NewIntValue(10))  // 0 + 10
-			_ = s.Append(model.NewIntValue(21))  // 1 + 20
-			_ = s.Append(model.NewIntValue(32))  // 2 + 30
+			_ = s.Append(model.NewIntValue(10)) // 0 + 10
+			_ = s.Append(model.NewIntValue(21)) // 1 + 20
+			_ = s.Append(model.NewIntValue(32)) // 2 + 30
 			return s
 		},
 	}.run)
