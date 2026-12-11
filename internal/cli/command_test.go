@@ -452,7 +452,7 @@ func TestRun(t *testing.T) {
 		t.Run("deep", runTest(testCase{
 			args: []string{"-i", "json", "-o", "json",
 				`merge({"a": {"x": 1, "y": 2}}, {"a": {"y": 3, "z": 4}})`},
-			in: []byte{},
+			in:     []byte{},
 			stdout: []byte("{\n    \"a\": {\n        \"x\": 1,\n        \"y\": 3,\n        \"z\": 4\n    }\n}\n"),
 		}))
 	})

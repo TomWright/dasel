@@ -48,10 +48,10 @@ const (
 
 // Token represents a single KDL token.
 type Token struct {
-	Type    TokenType
-	Value   string
-	Line    int
-	Col     int
+	Type  TokenType
+	Value string
+	Line  int
+	Col   int
 }
 
 // Tokenizer is a KDL tokenizer supporting both v1 and v2.

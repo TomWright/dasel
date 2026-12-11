@@ -19,7 +19,7 @@ func TestReduce(t *testing.T) {
 			_ = res.Append(model.NewIntValue(4))
 			return res
 		},
-		s: `reduce($this, 0, $acc + $this)`,
+		s:   `reduce($this, 0, $acc + $this)`,
 		out: model.NewIntValue(10),
 	}.run)
 
