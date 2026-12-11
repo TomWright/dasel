@@ -240,6 +240,21 @@ list:
 `,
 	}.run)
 
+	t.Run("flow sequence", rwTestCase{
+		in:  "key1: [value1,value2,value3,value4,value5]\nkey2: value6\n",
+		out: "key1: [value1, value2, value3, value4, value5]\nkey2: value6\n",
+	}.run)
+
+	t.Run("flow mapping", rwTestCase{
+		in: "env: {A: 1, B: 2}\n",
+	}.run)
+
+	t.Run("nested flow sequences", func(t *testing.T) {
+		t.Run("inside a block sequence", rwTestCase{in: "- [1, 2]\n"}.run)
+		t.Run("sequence of mappings", rwTestCase{in: "[{x: 1}]\n"}.run)
+		t.Run("sequence of sequences", rwTestCase{in: "[[1, 2], [3]]\n"}.run)
+	})
+
 	// This test is technically wrong because we're only supporting the alias on read and not write.
 	t.Run("alias", rwTestCase{
 		in: `name: &name Tom
@@ -911,12 +926,8 @@ b: &b {k: 2, y: b}
 c:
   <<: [*a, *b]
 `,
-		out: `a:
-    k: 1
-    x: a
-b:
-    k: 2
-    y: b
+		out: `a: {k: 1, x: a}
+b: {k: 2, y: b}
 c:
     k: 1
     x: a
@@ -933,8 +944,7 @@ c:
   <<: *b
   z: 3
 `,
-		out: `a:
-    x: 1
+		out: `a: {x: 1}
 b:
     x: 1
     y: 2
