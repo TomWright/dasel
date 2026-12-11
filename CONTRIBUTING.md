@@ -32,12 +32,13 @@ Thank you for considering contributing to Dasel! Contributions of all kinds are 
    ```bash
    go test ./...
    ```
-5. Commit your changes with a clear message:
+5. Add an entry to [CHANGELOG.md](CHANGELOG.md) under `## [Unreleased]`, in the section that fits (`Added`, `Changed`, `Fixed` or `Security`). Add the section heading if it isn't there yet. Describe the change from a user's point of view and link the related issue if there is one. Changes that don't affect how dasel behaves, such as docs or CI, don't need an entry.
+6. Commit your changes with a clear message:
 
    ```bash
    git commit -m "Add support for XYZ selector"
    ```
-6. Push your branch and open a Pull Request.
+7. Push your branch and open a Pull Request.
 
 ### 4. Code Style
 
