@@ -70,7 +70,7 @@ func TestReadersIgnoreUTF8BOM(t *testing.T) {
 func TestReadersKeepUTF8BOMInsideDocument(t *testing.T) {
 	documents := map[parsing.Format]string{
 		csv.CSV:   "a,b\n1,\uFEFF2\n",
-		json.JSON: `{"a":"x\uFEFFy"}`,
+		json.JSON: "{\"a\":\"x\uFEFFy\"}",
 	}
 
 	for format, document := range documents {
