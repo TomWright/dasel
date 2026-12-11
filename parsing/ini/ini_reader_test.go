@@ -145,3 +145,25 @@ func TestIniReader_ChildSections(t *testing.T) {
 		}
 	})
 }
+
+// gopkg.in/ini.v1 before v1.68.0 cut a quoted value at the first comment
+// marker inside the quotes, so `a = "x ; y"` was read as `"x`.
+func TestIniReader_CommentMarkersInsideQuotes(t *testing.T) {
+	v := readINI(t, "a = \"x ; y\"\nb = \"x # y\"\nc = 'x ; y'\nd = x ; comment\n")
+
+	want := map[string]string{
+		"a": "x ; y",
+		"b": "x # y",
+		"c": "x ; y",
+		"d": "x",
+	}
+	for key, wantVal := range want {
+		got, err := getPath(t, v, key).StringValue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != wantVal {
+			t.Errorf("%s = %q, want %q", key, got, wantVal)
+		}
+	}
+}
