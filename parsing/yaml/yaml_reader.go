@@ -151,6 +151,9 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 		yv.value = model.NewNullValue()
 	case yaml.SequenceNode:
 		res := model.NewSliceValue()
+		if value.Style&yaml.FlowStyle != 0 {
+			res.SetMetadataValue("yaml-style", yaml.FlowStyle)
+		}
 		for _, item := range value.Content {
 			newItem := &yamlValue{
 				expansionDepth:    yv.expansionDepth,

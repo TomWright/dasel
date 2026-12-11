@@ -240,6 +240,11 @@ list:
 `,
 	}.run)
 
+	t.Run("flow sequence", rwTestCase{
+		in:  "key1: [value1,value2,value3,value4,value5]\nkey2: value6\n",
+		out: "key1: [value1, value2, value3, value4, value5]\nkey2: value6\n",
+	}.run)
+
 	// This test is technically wrong because we're only supporting the alias on read and not write.
 	t.Run("alias", rwTestCase{
 		in: `name: &name Tom

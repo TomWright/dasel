@@ -125,7 +125,8 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 		}
 	case model.TypeSlice:
 		res.Kind = yaml.SequenceNode
-		if yv.compact {
+		style, _ := yv.value.MetadataValue("yaml-style")
+		if yv.compact || style == yaml.FlowStyle {
 			res.Style = yaml.FlowStyle
 		}
 		if err := yv.value.RangeSlice(func(i int, val *model.Value) error {
