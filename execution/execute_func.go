@@ -12,11 +12,16 @@ import (
 
 // prepareArgs evaluates the arguments of a function call.
 // If selecting is true, it also returns the values each argument selected,
-// recorded before the next argument is evaluated.
+// along with the entries they were read from, recorded before the next
+// argument is evaluated.
 func prepareArgs(ctx context.Context, opts *Options, data *model.Value, argsE ast.Expressions, selecting bool) (model.Values, [][]model.Selection, error) {
 	args := make(model.Values, 0)
 	var selections [][]model.Selection
 	for i, arg := range argsE {
+		var mark model.ReadMark
+		if selecting {
+			mark = model.MarkReads()
+		}
 		res, err := ExecuteAST(ctx, arg, data, opts)
 		if err != nil {
 			return nil, nil, fmt.Errorf("error evaluating argument %d: %w", i, err)
@@ -30,7 +35,7 @@ func prepareArgs(ctx context.Context, opts *Options, data *model.Value, argsE as
 		if selecting {
 			var selected []model.Selection
 			for _, v := range argVals {
-				s, err := model.Select(v)
+				s, err := model.SelectSince(mark, v)
 				if err != nil {
 					return nil, nil, fmt.Errorf("error selecting argument %d: %w", i, err)
 				}

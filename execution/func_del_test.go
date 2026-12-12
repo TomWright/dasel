@@ -265,6 +265,21 @@ func TestFuncDel(t *testing.T) {
 		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin))`,
 		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
 	}.run)
+	t.Run("value held by a third key, deleting the others by spread", delJSONTest{
+		in:   `{"m":{"x":{"k":1},"y":0},"z":0}`,
+		s:    `$root.m.y = $root.m.x; $root.z = $root.m.x; $root.del($root.m...)`,
+		root: `{"m":{},"z":{"k":1}}`,
+	}.run)
+	t.Run("value held by a third key read earlier, deleting the others by spread", delJSONTest{
+		in:   `{"m":{"x":{"k":1},"y":0},"z":0}`,
+		s:    `$root.m.y = $root.m.x; $root.z = $root.m.x; $root.z.k; $root.del($root.m...)`,
+		root: `{"m":{},"z":{"k":1}}`,
+	}.run)
+	t.Run("value held by a third key, deleting the others by a filter held in a variable", delJSONTest{
+		in:   `{"l":[{"k":1},{"k":2},3],"z":0}`,
+		s:    `$root.l[1] = $root.l[0]; $root.z = $root.l[0]; $v = $root.l.filter(typeOf($this) == "map"); $root.del($v...)`,
+		root: `{"l":[3],"z":{"k":1}}`,
+	}.run)
 	t.Run("filtered copy kept while deleting the originals by spread filter", delJSONTest{
 		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
 		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin)...)`,
