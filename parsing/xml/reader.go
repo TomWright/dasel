@@ -67,61 +67,21 @@ func (j *xmlReader) Read(data []byte) (*model.Value, error) {
 	res.MarkAsDocument()
 	lines := newLineIndex(data)
 	comments := make([]parsing.SourceComment, 0, len(p.comments))
-	multiLine := false
 	for _, c := range p.comments {
 		pos := lines.pos(c.start)
-		// A comment is kept as one entry, however many lines it is written
-		// on. The lines after its first are given placeholders, so that
-		// comments are placed knowing which lines they are on.
-		n := strings.Count(c.text, "\n") + 1
-		sourceLines := make([]string, n)
-		sourceLines[0] = xmlCommentText(c.text, pos.Col-1+len("<!--"))
-		for i := 1; i < n; i++ {
-			sourceLines[i] = commentContinuation
-		}
-		multiLine = multiLine || n > 1
+		// A comment is kept as one entry, however many lines it is written on.
 		comments = append(comments, parsing.SourceComment{
-			Lines:  sourceLines,
-			Pos:    pos,
-			Inline: c.inline,
+			Lines:   []string{xmlCommentText(c.text, pos.Col-1+len("<!--"))},
+			Pos:     pos,
+			EndLine: pos.Line + strings.Count(c.text, "\n"),
+			Inline:  c.inline,
 		})
 	}
 	parsing.AttachSourceComments(el.childEntries(lines), comments, res, res, -1)
-	if multiLine {
-		el.dropCommentContinuations()
-	}
 	return res, nil
 }
 
-// commentContinuation stands in for the lines of a comment after its first
-// while comments are placed, and is then dropped.
-const commentContinuation = "\x00xml comment continuation\x00"
-
-// dropCommentContinuations removes the placeholders for the lines of
-// comments after their first from the comments of the values read from the
-// element and the elements within it.
-func (e *xmlElement) dropCommentContinuations() {
-	dropCommentContinuations(e.value)
-	dropCommentContinuations(e.textValue)
-	for _, child := range e.Children {
-		child.dropCommentContinuations()
-	}
-}
-
-func dropCommentContinuations(v *model.Value) {
-	c := v.Comments()
-	if c.IsEmpty() {
-		return
-	}
-	isContinuation := func(s string) bool { return s == commentContinuation }
-	c.Before = slices.DeleteFunc(slices.Clone(c.Before), isContinuation)
-	c.Inline = strings.ReplaceAll(c.Inline, " "+commentContinuation, "")
-	c.After = slices.DeleteFunc(slices.Clone(c.After), isContinuation)
-	v.SetComments(c)
-}
-
-// commentTexts returns the text of comments, without the placeholders for
-// the lines after their first.
+// commentTexts returns the text of comments.
 func commentTexts(comments []parsing.SourceComment) []string {
 	res := make([]string, 0, len(comments))
 	for _, c := range comments {
