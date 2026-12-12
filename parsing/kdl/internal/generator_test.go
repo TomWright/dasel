@@ -176,6 +176,29 @@ func TestGenerator_CompactMode(t *testing.T) {
 	}
 }
 
+func TestGenerator_CompactModeNodes(t *testing.T) {
+	doc := &Document{
+		Nodes: []*Node{
+			{Name: "a", Arguments: []*Value{{Value: int64(1)}}},
+			{
+				Name: "parent",
+				Children: []*Node{
+					{Name: "child", Arguments: []*Value{{Value: int64(1)}}},
+				},
+			},
+			{Name: "b", Arguments: []*Value{{Value: int64(2)}}},
+		},
+	}
+	result, err := GenerateString(doc, GenerateOptions{Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := "a 1;parent{child 1;};b 2"
+	if result != expected {
+		t.Errorf("expected %q, got %q", expected, result)
+	}
+}
+
 func TestGenerator_StringEscaping(t *testing.T) {
 	doc := &Document{
 		Nodes: []*Node{

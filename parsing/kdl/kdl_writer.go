@@ -2,6 +2,7 @@ package kdl
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -19,7 +20,9 @@ type kdlWriter struct {
 }
 
 func (w *kdlWriter) Write(value *model.Value) ([]byte, error) {
-	doc, err := modelValueToDocument(value)
+	// Compact output has no comments.
+	c := &nodeConverter{comments: !w.options.Compact}
+	doc, err := c.document(value)
 	if err != nil {
 		return nil, fmt.Errorf("kdl: %w", err)
 	}
@@ -48,24 +51,51 @@ func (w *kdlWriter) Write(value *model.Value) ([]byte, error) {
 	return []byte(result), nil
 }
 
-func modelValueToDocument(value *model.Value) (*internal.Document, error) {
+// nodeConverter converts values to KDL nodes.
+type nodeConverter struct {
+	// comments is true if comments are written.
+	comments bool
+}
+
+// entryComments returns the comments of a value within the document being written.
+func (c *nodeConverter) entryComments(v *model.Value) model.Comments {
+	if !c.comments {
+		return model.Comments{}
+	}
+	return v.Comments()
+}
+
+func (c *nodeConverter) document(value *model.Value) (*internal.Document, error) {
+	var dc model.Comments
+	if c.comments {
+		// Only a document's own comments are written around it, not those
+		// of a value selected from within one.
+		dc = value.DocumentComments()
+	}
+
 	if value.Type() != model.TypeMap {
 		// Non-map root: wrap as a single node
-		node, err := modelValueToNode("root", value)
+		node, err := c.node("root", value, dc)
 		if err != nil {
 			return nil, err
 		}
 		return &internal.Document{Nodes: []*internal.Node{node}}, nil
 	}
 
-	nodes, err := mapToNodes(value)
+	nodes, err := c.mapToNodes(value)
 	if err != nil {
 		return nil, err
 	}
-	return &internal.Document{Nodes: nodes}, nil
+	// The document has no line of its own for an inline comment.
+	dc = parsing.InlineCommentBefore(dc)
+	return &internal.Document{
+		Nodes:          nodes,
+		CommentsBefore: dc.Before,
+		CommentsAfter:  dc.After,
+	}, nil
 }
 
-func mapToNodes(value *model.Value) ([]*internal.Node, error) {
+func (c *nodeConverter) mapToNodes(value *model.Value) ([]*internal.Node, error) {
 	kvs, err := value.MapKeyValues()
 	if err != nil {
 		return nil, err
@@ -75,13 +105,13 @@ func mapToNodes(value *model.Value) ([]*internal.Node, error) {
 	for _, kv := range kvs {
 		if kv.Value.Type() == model.TypeSlice {
 			// Slice → duplicate nodes with the same name
-			sliceNodes, err := sliceToNodes(kv.Key, kv.Value)
+			sliceNodes, err := c.sliceToNodes(kv.Key, kv.Value)
 			if err != nil {
 				return nil, err
 			}
 			nodes = append(nodes, sliceNodes...)
 		} else {
-			node, err := modelValueToNode(kv.Key, kv.Value)
+			node, err := c.node(kv.Key, kv.Value, c.entryComments(kv.Value))
 			if err != nil {
 				return nil, err
 			}
@@ -91,7 +121,7 @@ func mapToNodes(value *model.Value) ([]*internal.Node, error) {
 	return nodes, nil
 }
 
-func sliceToNodes(name string, value *model.Value) ([]*internal.Node, error) {
+func (c *nodeConverter) sliceToNodes(name string, value *model.Value) ([]*internal.Node, error) {
 	length, err := value.SliceLen()
 	if err != nil {
 		return nil, err
@@ -103,17 +133,38 @@ func sliceToNodes(name string, value *model.Value) ([]*internal.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		node, err := modelValueToNode(name, elem)
+		node, err := c.node(name, elem, c.entryComments(elem))
 		if err != nil {
 			return nil, err
 		}
 		nodes = append(nodes, node)
 	}
+	// The slice's own comments go before its first node and after its last.
+	if sc := c.entryComments(value); len(nodes) > 0 && !sc.IsEmpty() {
+		first, last := nodes[0], nodes[len(nodes)-1]
+		before := slices.Clone(sc.Before)
+		switch {
+		case first.CommentInline == "":
+			first.CommentInline = sc.Inline
+		case sc.Inline != "":
+			// The first node has an inline comment of its own, so the
+			// slice's goes on the line before it.
+			before = append(before, sc.Inline)
+		}
+		first.CommentsBefore = append(before, first.CommentsBefore...)
+		last.CommentsAfter = append(slices.Clone(last.CommentsAfter), sc.After...)
+	}
 	return nodes, nil
 }
 
-func modelValueToNode(name string, value *model.Value) (*internal.Node, error) {
-	node := &internal.Node{Name: name}
+// node returns the node for a value, with the given comments written around it.
+func (c *nodeConverter) node(name string, value *model.Value, comments model.Comments) (*internal.Node, error) {
+	node := &internal.Node{
+		Name:           name,
+		CommentsBefore: comments.Before,
+		CommentInline:  comments.Inline,
+		CommentsAfter:  comments.After,
+	}
 
 	switch value.Type() {
 	case model.TypeString:
@@ -154,6 +205,8 @@ func modelValueToNode(name string, value *model.Value) (*internal.Node, error) {
 			return nil, err
 		}
 
+		// scalarChildren is true once a scalar is written as a child node.
+		scalarChildren := false
 		var childNodes []*internal.Node
 		for _, kv := range kvs {
 			if kv.Key == "$args" {
@@ -178,31 +231,41 @@ func modelValueToNode(name string, value *model.Value) (*internal.Node, error) {
 				continue
 			}
 
-			// Scalar values → properties, complex values → children
+			// Scalar values → properties, complex values → children.
+			// A scalar with comments is written as a child node, which is
+			// read back the same way, so that its comments have somewhere to
+			// go. Properties are read back before children, so the scalars
+			// after it are written as child nodes too, to keep their order.
 			if isScalarType(kv.Value.Type()) {
-				kdlVal, err := modelToKDLValue(kv.Value)
+				if !c.entryComments(kv.Value).IsEmpty() {
+					scalarChildren = true
+				}
+				if !scalarChildren {
+					kdlVal, err := modelToKDLValue(kv.Value)
+					if err != nil {
+						return nil, err
+					}
+					node.Properties = append(node.Properties, &internal.Property{
+						Key:   kv.Key,
+						Value: kdlVal,
+					})
+					continue
+				}
+			}
+
+			// Map or slice value, or a scalar written as a child → child nodes
+			if kv.Value.Type() == model.TypeSlice {
+				sliceNodes, err := c.sliceToNodes(kv.Key, kv.Value)
 				if err != nil {
 					return nil, err
 				}
-				node.Properties = append(node.Properties, &internal.Property{
-					Key:   kv.Key,
-					Value: kdlVal,
-				})
+				childNodes = append(childNodes, sliceNodes...)
 			} else {
-				// Map or slice value → child nodes
-				if kv.Value.Type() == model.TypeSlice {
-					sliceNodes, err := sliceToNodes(kv.Key, kv.Value)
-					if err != nil {
-						return nil, err
-					}
-					childNodes = append(childNodes, sliceNodes...)
-				} else {
-					childNode, err := modelValueToNode(kv.Key, kv.Value)
-					if err != nil {
-						return nil, err
-					}
-					childNodes = append(childNodes, childNode)
+				childNode, err := c.node(kv.Key, kv.Value, c.entryComments(kv.Value))
+				if err != nil {
+					return nil, err
 				}
+				childNodes = append(childNodes, childNode)
 			}
 		}
 

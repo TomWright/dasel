@@ -29,7 +29,12 @@ func Parse(input string) (*Document, error) {
 		return nil, err
 	}
 
-	return p.parseDocument(0)
+	doc, err := p.parseDocument(0)
+	if err != nil {
+		return nil, err
+	}
+	doc.Comments = tok.Comments
+	return doc, nil
 }
 
 func (p *Parser) detectVersionMarker(input string) error {
@@ -82,6 +87,7 @@ func (p *Parser) parseDocument(depth int) (*Document, error) {
 
 		// Check for slashdash before node
 		if tok.Type == TokenSlashDash {
+			comments := len(p.tok.Comments)
 			if _, err := p.tok.NextToken(); err != nil {
 				return nil, err
 			}
@@ -90,6 +96,9 @@ func (p *Parser) parseDocument(depth int) (*Document, error) {
 			if err != nil {
 				return nil, err
 			}
+			// Comments within the node, up to the end of its line, are
+			// skipped along with it.
+			p.tok.Comments = p.tok.Comments[:comments]
 			continue
 		}
 
@@ -115,6 +124,7 @@ func (p *Parser) parseNode(depth int) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	node.Start = Pos{Line: tok.Line, Col: tok.Col}
 	if tok.Type == TokenOpenParen {
 		typeAnn, err := p.parseTypeAnnotation()
 		if err != nil {
@@ -140,6 +150,7 @@ func (p *Parser) parseNode(depth int) (*Node, error) {
 	if err := p.parseNodeEntries(node, depth); err != nil {
 		return nil, err
 	}
+	node.End = p.tok.LastConsumedEnd()
 
 	return node, nil
 }
@@ -181,6 +192,9 @@ func (p *Parser) parseNodeEntries(node *Node, depth int) error {
 			if closeTok.Type != TokenCloseBrace {
 				return fmt.Errorf("kdl: expected '}', got %v at line %d, col %d", closeTok.Type, closeTok.Line, closeTok.Col)
 			}
+			node.HasChildrenBlock = true
+			node.ChildrenStart = Pos{Line: tok.Line, Col: tok.Col}
+			node.ChildrenEnd = Pos{Line: closeTok.Line, Col: closeTok.Col}
 
 			// After children block, node must end
 			return p.expectNodeEnd()
@@ -188,6 +202,7 @@ func (p *Parser) parseNodeEntries(node *Node, depth int) error {
 
 		// Slashdash before entry
 		if tok.Type == TokenSlashDash {
+			comments := len(p.tok.Comments)
 			if _, err := p.tok.NextToken(); err != nil {
 				return err
 			}
@@ -214,6 +229,7 @@ func (p *Parser) parseNodeEntries(node *Node, depth int) error {
 				if closeTok.Type != TokenCloseBrace {
 					return fmt.Errorf("kdl: expected '}' after slashdashed children")
 				}
+				p.skipComments(comments)
 				continue
 			}
 
@@ -221,6 +237,7 @@ func (p *Parser) parseNodeEntries(node *Node, depth int) error {
 			if err := p.skipEntry(); err != nil {
 				return err
 			}
+			p.skipComments(comments)
 			continue
 		}
 
@@ -281,6 +298,20 @@ func (p *Parser) parseEntry(node *Node) error {
 	}
 	node.Arguments = append(node.Arguments, val)
 	return nil
+}
+
+// skipComments drops the comments within slashdashed code, which is skipped
+// along with them. They are the comments recorded since the first n that
+// start before the end of the last token read. Any comment read after the
+// code, while looking for what follows it, is kept.
+func (p *Parser) skipComments(n int) {
+	end := p.tok.LastConsumedEnd()
+	comments := p.tok.Comments
+	i := n
+	for i < len(comments) && comments[i].Pos.Before(end) {
+		i++
+	}
+	p.tok.Comments = append(comments[:n], comments[i:]...)
 }
 
 func (p *Parser) skipEntry() error {

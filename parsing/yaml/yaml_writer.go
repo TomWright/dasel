@@ -3,6 +3,7 @@ package yaml
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -31,7 +32,72 @@ func (j *yamlWriter) Write(value *model.Value) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !j.options.Compact {
+		c := value.DocumentComments()
+		// go-yaml does not write the line comment of a block style map or
+		// slice at the root, so it goes on the line before instead.
+		if !onOneLine(res) && c.Inline != "" {
+			c.Before = append(slices.Clone(c.Before), c.Inline)
+			c.Inline = ""
+		}
+		res.LineComment = commentText(c.Inline)
+		head := joinComments(commentBlock(c.Before), res.HeadComment)
+		res.HeadComment = ""
+		res = &yaml.Node{
+			Kind:        yaml.DocumentNode,
+			Content:     []*yaml.Node{res},
+			HeadComment: head,
+			FootComment: commentBlock(c.After),
+		}
+		quoteKeptLineBreaksBeforeComments(res)
+	}
 	return yaml.Marshal(res)
+}
+
+// quoteKeptLineBreaksBeforeComments quotes a string at the end of a document
+// that ends in more than one line break when comments are written after it.
+// go-yaml writes it as a block scalar keeping its line breaks, such as |+,
+// and a blank line before the comments, which would be read as one more line
+// break of the string.
+func quoteKeptLineBreaksBeforeComments(doc *yaml.Node) {
+	comments := false
+	n := doc
+	for {
+		if n.FootComment != "" {
+			comments = true
+		}
+		if n.Kind == yaml.MappingNode && len(n.Content) >= 2 && n.Content[len(n.Content)-2].FootComment != "" {
+			comments = true
+		}
+		if n.Kind == yaml.AliasNode || len(n.Content) == 0 {
+			break
+		}
+		n = n.Content[len(n.Content)-1]
+	}
+	if !comments || n.Kind != yaml.ScalarNode || n.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle) != 0 {
+		return
+	}
+	if n.Value == "\n" || strings.HasSuffix(n.Value, "\n\n") {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+}
+
+// commentText returns a comment line with its # marker.
+func commentText(line string) string {
+	if line == "" {
+		return ""
+	}
+	return parsing.CommentLine("#", parsing.InlineCommentText(line))
+}
+
+// commentBlock returns the comment lines as a go-yaml comment.
+func commentBlock(lines []string) string {
+	lines = parsing.CommentLines(lines)
+	res := make([]string, len(lines))
+	for i, l := range lines {
+		res[i] = strings.TrimRight(parsing.CommentLine("#", l), " ")
+	}
+	return strings.Join(res, "\n")
 }
 
 func (yv *yamlValue) ToNode() (*yaml.Node, error) {
@@ -113,6 +179,21 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				return err
 			}
 
+			if !yv.compact {
+				c := val.Comments()
+				marshalledKey.HeadComment = joinComments(commentBlock(c.Before), marshalledVal.HeadComment)
+				marshalledVal.HeadComment = ""
+				marshalledKey.FootComment = commentBlock(c.After)
+				// go-yaml writes the line comment of a scalar, or of an empty
+				// or flow style map or slice, after the value, and of any other
+				// map or slice after the key.
+				if onOneLine(marshalledVal) {
+					marshalledVal.LineComment = commentText(c.Inline)
+				} else {
+					marshalledKey.LineComment = commentText(c.Inline)
+				}
+			}
+
 			res.Content = append(res.Content, marshalledKey)
 			res.Content = append(res.Content, marshalledVal)
 
@@ -127,6 +208,22 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			marshalledVal, err := valNode.ToNode()
 			if err != nil {
 				return err
+			}
+			if !yv.compact {
+				c := val.Comments()
+				// go-yaml has nowhere to keep the line comment of a map or
+				// slice in a sequence, and moves it to the next item, so it
+				// goes on the line before the item instead.
+				if !onOneLine(marshalledVal) && c.Inline != "" {
+					c.Before = append(slices.Clone(c.Before), c.Inline)
+					c.Inline = ""
+				}
+				marshalledVal.HeadComment = joinComments(commentBlock(c.Before), marshalledVal.HeadComment)
+				marshalledVal.LineComment = commentText(c.Inline)
+				// go-yaml writes the foot comment of a map or slice in a
+				// sequence within the next item, so it goes after the last
+				// entry within the item instead.
+				addFootComment(marshalledVal, commentBlock(c.After))
 			}
 			res.Content = append(res.Content, marshalledVal)
 			return nil
@@ -145,10 +242,65 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 		style, _ := yv.value.MetadataValue("yaml-style")
 		if yv.compact || style == yaml.FlowStyle {
 			res.Style = yaml.FlowStyle
+			// The entry holding res writes these before its line.
+			res.HeadComment = joinComments(takeFlowComments(res)...)
 		}
 	}
 
 	return res, nil
+}
+
+// takeFlowComments removes and returns the comments within a flow style map
+// or slice, which go-yaml can't always write there: comments on lines of their
+// own break the flow style map or slice that holds them, and after a comment at
+// the end of a line go-yaml writes a closing } at the start of the next line,
+// which can end the block that holds it.
+func takeFlowComments(n *yaml.Node) []string {
+	res := make([]string, 0)
+	for _, c := range n.Content {
+		res = append(res, c.HeadComment, c.LineComment, c.FootComment)
+		c.HeadComment, c.LineComment, c.FootComment = "", "", ""
+		res = append(res, takeFlowComments(c)...)
+	}
+	return res
+}
+
+// joinComments joins go-yaml comments, leaving out empty ones.
+func joinComments(comments ...string) string {
+	res := make([]string, 0, len(comments))
+	for _, c := range comments {
+		if c != "" {
+			res = append(res, c)
+		}
+	}
+	return strings.Join(res, "\n")
+}
+
+// addFootComment adds a comment after a node in a sequence. The comment of a
+// block style map goes after its last entry, and of a block style slice after
+// its last item, as go-yaml can only keep a comment after those.
+func addFootComment(n *yaml.Node, comment string) {
+	if comment == "" {
+		return
+	}
+	switch {
+	case onOneLine(n):
+	case n.Kind == yaml.MappingNode:
+		n = n.Content[len(n.Content)-2]
+	case n.Kind == yaml.SequenceNode:
+		addFootComment(n.Content[len(n.Content)-1], comment)
+		return
+	}
+	if n.FootComment != "" {
+		comment = n.FootComment + "\n" + comment
+	}
+	n.FootComment = comment
+}
+
+// onOneLine returns true if a node is written on a single line: a scalar, or an
+// empty or flow style map or slice.
+func onOneLine(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode || len(n.Content) == 0 || n.Style&yaml.FlowStyle != 0
 }
 
 func (yv *yamlValue) MarshalYAML() (any, error) {

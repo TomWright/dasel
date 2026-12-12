@@ -62,6 +62,19 @@ func (tc rwTestCase) run(t *testing.T) {
 	if !bytes.Equal([]byte(tc.out), out) {
 		t.Errorf("unexpected output: %s", cmp.Diff(tc.out, string(out)))
 	}
+
+	// Reading the output back must give the same output.
+	res, err = r.Read(out)
+	if err != nil {
+		t.Fatalf("unexpected error reading the output back: %s", err)
+	}
+	again, err := w.Write(res)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if !bytes.Equal(out, again) {
+		t.Errorf("output changed when read back: %s", cmp.Diff(string(out), string(again)))
+	}
 }
 
 func TestYamlWriter_Compact(t *testing.T) {
