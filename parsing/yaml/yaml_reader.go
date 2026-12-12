@@ -1064,10 +1064,15 @@ func moveEmptyNodeLineComments(root *yaml.Node, src []string) {
 	walkNodes(root, func(n *yaml.Node) { nodes = append(nodes, n) })
 	for i, n := range nodes {
 		if n.Kind != yaml.ScalarNode || n.Value != "" || n.Style&^yaml.TaggedStyle != 0 || n.LineComment != "" ||
-			n.Line < 1 || n.Line > len(src) || n.Column < 1 || n.Column > len(src[n.Line-1]) {
+			n.Line < 1 || n.Line > len(src) {
 			continue
 		}
-		rest := src[n.Line-1][n.Column-1:]
+		// go-yaml counts columns in characters.
+		line := []rune(src[n.Line-1])
+		if n.Column < 1 || n.Column > len(line) {
+			continue
+		}
+		rest := string(line[n.Column-1:])
 		if !strings.HasPrefix(rest, "&") && !strings.HasPrefix(rest, "!") {
 			continue
 		}

@@ -682,6 +682,32 @@ b: null # tagged
 c: null
 `,
 	}.run)
+	t.Run("characters wider than a byte before the value", rwTestCase{
+		in: `ключ: &x # note
+b: 1
+`,
+		out: `ключ: null # note
+b: 1
+`,
+	}.run)
+	t.Run("characters wider than a byte before the value and a comment after it", rwTestCase{
+		in: `ключ: &x # note
+日本: !!null # tagged
+b: 1 # bee
+`,
+		out: `ключ: null # note
+日本: null # tagged
+b: 1 # bee
+`,
+	}.run)
+	t.Run("characters wider than a byte in a list item", rwTestCase{
+		in: `- ключ: &x # note
+- b # bee
+`,
+		out: `- ключ: null # note
+- b # bee
+`,
+	}.run)
 }
 
 func TestYamlComments_FlowStyle(t *testing.T) {
