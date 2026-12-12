@@ -197,3 +197,23 @@ func TestUnorderedData(t *testing.T) {
 		t.Fatalf("unexpected data: %v", data)
 	}
 }
+
+func TestDeleteKeys(t *testing.T) {
+	m := orderedmap.NewMap().Set("a", 1).Set("b", 2).Set("c", 3).Set("d", 4)
+	m.DeleteKeys("d", "b", "missing", "b")
+
+	if got := m.Keys(); len(got) != 2 || got[0] != "a" || got[1] != "c" {
+		t.Fatalf("expected keys [a c], got %v", got)
+	}
+	if _, ok := m.Get("b"); ok {
+		t.Fatal("expected b to be deleted")
+	}
+	if v, ok := m.Get("c"); !ok || v != 3 {
+		t.Fatalf("expected c to be kept, got %v", v)
+	}
+
+	m.DeleteKeys()
+	if m.Len() != 2 {
+		t.Fatalf("expected deleting no keys to keep the map, got %d keys", m.Len())
+	}
+}
