@@ -12,6 +12,7 @@ import (
 // value with the lines they are on, and the collector decides where each
 // comment belongs, so that every format places comments the same way:
 //   - Comments directly after a value, followed by a blank line, come after that value.
+//     The same goes for a header, such as a table header, with no values after it.
 //   - Comments at the top of a document, followed by a blank line, come before the document.
 //   - Comments at the end of a document, after a blank line, come after the document.
 //   - Any other comment comes before the next value.
@@ -19,9 +20,11 @@ import (
 // Writers use the same layout, so comments stay where they are across a read
 // and write in any of these formats.
 type CommentCollector struct {
-	doc      *model.Value
-	groups   []commentGroup
-	last     *model.Value
+	doc    *model.Value
+	groups []commentGroup
+	last   *model.Value
+	// header is the last header, while no value has followed it.
+	header   *model.Value
 	lastLine int
 	started  bool
 }
@@ -53,22 +56,39 @@ func (c *CommentCollector) Comment(text string, line int) {
 func (c *CommentCollector) Value(v *model.Value, start, end int) {
 	c.attach(v, start)
 	c.last = v
+	c.header = nil
 	c.lastLine = end
 }
 
 // Header attaches comments like Value, for a value whose contents follow it,
 // such as a table or section header. Comments after a header come before the
-// first value inside it rather than after the header.
+// first value inside it rather than after the header, unless there is no
+// value inside it. The document itself can be given as the header of the
+// values at its top, which is never treated as empty.
 func (c *CommentCollector) Header(v *model.Value, line int) {
 	c.attach(v, line)
 	c.last = nil
+	c.header = nil
+	if v != c.doc {
+		c.header = v
+		c.lastLine = line
+	}
+}
+
+// previous returns the value that comments directly after the last line
+// come after: the last value, or the last header if no value followed it.
+func (c *CommentCollector) previous() *model.Value {
+	if c.last != nil {
+		return c.last
+	}
+	return c.header
 }
 
 func (c *CommentCollector) attach(v *model.Value, start int) {
 	groups := c.groups
 	c.groups = nil
-	if len(groups) > 0 && c.last != nil && groups[0].start == c.lastLine+1 && groups[0].end < start-1 {
-		AddCommentsAfter(c.last, groups[0].lines)
+	if prev := c.previous(); len(groups) > 0 && prev != nil && groups[0].start == c.lastLine+1 && groups[0].end < start-1 {
+		AddCommentsAfter(prev, groups[0].lines)
 		groups = groups[1:]
 	}
 	if !c.started && c.doc != nil {
@@ -86,17 +106,18 @@ func (c *CommentCollector) attach(v *model.Value, start int) {
 }
 
 // End attaches the comments left at the end of the document or block.
-// Comments directly after the last value come after it. In a document, the
-// rest come after the document. In a block they come after the last value,
-// or after the block itself if it is empty.
+// Comments directly after the last value, or after the last header if no
+// value followed it, come after it. In a document, the rest come after the
+// document. In a block they come after the last value, or after the block
+// itself if it is empty.
 func (c *CommentCollector) End(block *model.Value) {
 	groups := c.groups
 	c.groups = nil
 	if len(groups) == 0 {
 		return
 	}
-	if c.last != nil && (c.doc == nil || groups[0].start == c.lastLine+1) {
-		AddCommentsAfter(c.last, groups[0].lines)
+	if prev := c.previous(); prev != nil && (c.doc == nil || groups[0].start == c.lastLine+1) {
+		AddCommentsAfter(prev, groups[0].lines)
 		groups = groups[1:]
 	}
 	target := c.doc
