@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TOML multi-line strings inside tables keep their `"""` form when written back out, as they already did at the top level. They used to be written on one line with `\n`.
 - KDL `--compact` output separates top-level nodes with `;`. They used to be written with nothing between them, e.g. `a 1b 2`, which reads back as a single node.
 - The XML declaration and other processing instructions before a root element holding only text, e.g. `<?xml version="1.0"?>` followed by `<r>text</r>`, are kept when writing XML. They used to be dropped.
 - YAML sequences and mappings written in flow style (`[a, b]`, `{a: 1}`) keep that style when written back out, including when a query edits a different field. They used to be rewritten in block style. Selecting a flow sequence or mapping on its own (e.g. `dasel -i yaml 'key1'`) now prints it in flow style too ([#278](https://github.com/TomWright/dasel/issues/278)).
