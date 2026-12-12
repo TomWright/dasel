@@ -27,12 +27,12 @@ func (j *yamlWriter) Separator() []byte {
 
 // Write writes a value to a byte slice.
 func (j *yamlWriter) Write(value *model.Value) ([]byte, error) {
-	yv := &yamlValue{value: value, compact: j.options.Compact}
+	yv := &yamlValue{value: value, compact: j.options.Compact, stripComments: j.options.StripComments}
 	res, err := yv.ToNode()
 	if err != nil {
 		return nil, err
 	}
-	if !j.options.Compact {
+	if !j.options.Compact && !j.options.StripComments {
 		c := value.DocumentComments()
 		// go-yaml does not write the line comment of a block style map or
 		// slice at the root, so it goes on the line before instead.
@@ -167,8 +167,8 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 	case model.TypeMap:
 		res.Kind = yaml.MappingNode
 		if err := yv.value.RangeMap(func(key string, val *model.Value) error {
-			keyNode := &yamlValue{value: model.NewStringValue(key), compact: yv.compact}
-			valNode := &yamlValue{value: val, compact: yv.compact}
+			keyNode := &yamlValue{value: model.NewStringValue(key), compact: yv.compact, stripComments: yv.stripComments}
+			valNode := &yamlValue{value: val, compact: yv.compact, stripComments: yv.stripComments}
 
 			marshalledKey, err := keyNode.ToNode()
 			if err != nil {
@@ -179,7 +179,7 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				return err
 			}
 
-			if !yv.compact {
+			if !yv.compact && !yv.stripComments {
 				c := val.Comments()
 				marshalledKey.HeadComment = joinComments(commentBlock(c.Before), marshalledVal.HeadComment)
 				marshalledVal.HeadComment = ""
@@ -204,12 +204,12 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 	case model.TypeSlice:
 		res.Kind = yaml.SequenceNode
 		if err := yv.value.RangeSlice(func(i int, val *model.Value) error {
-			valNode := &yamlValue{value: val, compact: yv.compact}
+			valNode := &yamlValue{value: val, compact: yv.compact, stripComments: yv.stripComments}
 			marshalledVal, err := valNode.ToNode()
 			if err != nil {
 				return err
 			}
-			if !yv.compact {
+			if !yv.compact && !yv.stripComments {
 				c := val.Comments()
 				// go-yaml has nowhere to keep the line comment of a map or
 				// slice in a sequence, and moves it to the next item, so it

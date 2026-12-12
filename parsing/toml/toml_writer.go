@@ -34,7 +34,7 @@ func (j *tomlWriter) Write(value *model.Value) ([]byte, error) {
 	e := &tomlEncoder{
 		compact:  j.options.Compact,
 		indent:   j.options.Indent,
-		comments: !j.options.Compact,
+		comments: !j.options.Compact && !j.options.StripComments,
 	}
 	if e.indent == "" {
 		e.indent = "  "

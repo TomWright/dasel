@@ -98,6 +98,9 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 	}
 	// The document has no line of its own for an inline comment.
 	doc := parsing.InlineCommentBefore(value.DocumentComments())
+	if j.options.StripComments {
+		doc = model.Comments{}
+	}
 	trailing := doc.After
 	if len(element.Children) > 0 {
 		element.Children[0].first = true
@@ -155,6 +158,9 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		return nil
 	}
 	readComments := func() model.Comments {
+		if j.options.StripComments {
+			return model.Comments{}
+		}
 		return value.Comments()
 	}
 	// readInnerComments returns how many of the after comments were read
@@ -165,7 +171,7 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		v, _ := value.MetadataValue(xmlInnerCommentsKey)
 		inner, _ := v.([]string)
 		after := value.Comments().After
-		if len(inner) == 0 || len(inner) > len(after) || !slices.Equal(after[:len(inner)], inner) {
+		if j.options.StripComments || len(inner) == 0 || len(inner) > len(after) || !slices.Equal(after[:len(inner)], inner) {
 			return 0
 		}
 		return len(inner)
@@ -197,6 +203,9 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 
 		if err := extractAttrsAndText(kvs, el); err != nil {
 			return nil, err
+		}
+		if j.options.StripComments {
+			el.textComments = model.Comments{}
 		}
 
 		orderMeta, hasOrder := value.MetadataValue(xmlChildOrderKey)

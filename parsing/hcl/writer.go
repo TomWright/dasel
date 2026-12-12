@@ -30,7 +30,7 @@ type hclWriter struct {
 // Building tokens rather than text keeps names as they are, as hclwrite
 // writes them, even when they aren't valid identifiers.
 func (j *hclWriter) Write(value *model.Value) ([]byte, error) {
-	w := &hclOutput{writer: j, comments: !j.options.Compact}
+	w := &hclOutput{writer: j, comments: !j.options.Compact && !j.options.StripComments}
 	// The document has no line of its own for an inline comment.
 	doc := parsing.InlineCommentBefore(value.DocumentComments())
 	if !w.comments {

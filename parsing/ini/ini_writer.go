@@ -38,7 +38,7 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 	}
 	sections := collected.list
 
-	w := &iniOutput{comments: !j.options.Compact}
+	w := &iniOutput{comments: !j.options.Compact && !j.options.StripComments}
 	doc := value.DocumentComments()
 	if !w.comments {
 		doc = model.Comments{}

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Comments are kept when reading and writing YAML, TOML, HCL, INI, KDL and XML, including when converting between them ([#178](https://github.com/TomWright/dasel/issues/178)). Each value keeps the comments on the lines before it, at the end of its line and on the lines after it, so they stay with the value when it is changed, moved or sorted. Comments at the top and bottom of a file stay there. Compact output has no comments, except in XML, which already kept them.
+- `--strip-comments` leaves comments out of the output, in every format including XML. It only changes what is written, so queries see the same data with or without it. In Go it is `parsing.WriterOptions.StripComments`.
 
 ### Changed
 

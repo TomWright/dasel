@@ -21,7 +21,7 @@ type kdlWriter struct {
 
 func (w *kdlWriter) Write(value *model.Value) ([]byte, error) {
 	// Compact output has no comments.
-	c := &nodeConverter{comments: !w.options.Compact}
+	c := &nodeConverter{comments: !w.options.Compact && !w.options.StripComments}
 	doc, err := c.document(value)
 	if err != nil {
 		return nil, fmt.Errorf("kdl: %w", err)
