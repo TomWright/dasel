@@ -63,6 +63,14 @@ func (v *Value) SliceLen() (int, error) {
 
 // GetSliceIndex returns the value at the specified index in the slice.
 func (v *Value) GetSliceIndex(i int) (*Value, error) {
+	return v.getSliceIndex(i, true)
+}
+
+// getSliceIndex returns the value at the specified index in the slice.
+// If track is true, the index is recorded as where a value stored in the
+// slice was read from, unless the slice only passes values along, such as a
+// spread or a branch, so the entry the values were selected from is kept.
+func (v *Value) getSliceIndex(i int, track bool) (*Value, error) {
 	unpacked := v.UnpackKinds(reflect.Interface, reflect.Pointer)
 	if !unpacked.isSlice() {
 		return nil, ErrUnexpectedType{
@@ -75,18 +83,21 @@ func (v *Value) GetSliceIndex(i int) (*Value, error) {
 	}
 
 	item := unpacked.value.Index(i)
+	var stored *Value
 	if item.Kind() == reflect.Pointer && item.Type() == reflect.TypeFor[*Value]() {
-		return item.Interface().(*Value), nil
+		stored = item.Interface().(*Value)
+	} else if item.Kind() == reflect.Interface && !item.IsNil() {
+		stored, _ = item.Interface().(*Value)
 	}
-	if item.Kind() == reflect.Interface && !item.IsNil() {
-		interfaceVal := item.Interface()
-		if val, ok := interfaceVal.(*Value); ok {
-			return val, nil
+	if stored != nil {
+		if track && !v.IsSpread() && !v.IsBranch() {
+			stored.readFrom(unpacked.value.Pointer(), "", i)
 		}
+		return stored, nil
 	}
 
 	res := NewValue(item)
-	res.loc = &location{container: unpacked.value.Pointer(), index: i}
+	res.readFrom(unpacked.value.Pointer(), "", i)
 	return res, nil
 }
 

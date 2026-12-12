@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- New `del` function that deletes each value selected by its arguments from the value it is called on, and returns that value, e.g. `del(password, users.filter(active == false))`. A call on a nested value such as `config.del(secret)` returns `config`, so use `--root` to write the whole document. It takes any number of arguments, and a spread or a list of selected values deletes each of them.
+- New `del` function that deletes each value selected by its arguments from the value it is called on, and returns that value, e.g. `del(password, users.filter(active == false))`. A call on a nested value such as `config.del(secret)` returns `config`, so use `--root` to write the whole document. It takes any number of arguments, and a spread or a list of selected values deletes each of them. A key or index that doesn't exist is an error, while a filter, search or recursive descent that matches nothing deletes nothing.
 
 ### Changed
 

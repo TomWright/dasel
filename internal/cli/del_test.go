@@ -1,6 +1,12 @@
 package cli_test
 
-import "testing"
+import (
+	"testing"
+
+	_ "github.com/tomwright/dasel/v3/parsing/hcl"
+	_ "github.com/tomwright/dasel/v3/parsing/ini"
+	_ "github.com/tomwright/dasel/v3/parsing/xml"
+)
 
 func TestDel(t *testing.T) {
 	const in = `{"name": "app", "server": {"host": "localhost", "debug": true}, "tags": ["a", "tmp", "b"]}`
@@ -42,5 +48,71 @@ func TestDel(t *testing.T) {
     ]
 }
 `),
+	}))
+
+	t.Run("yaml with several documents", runTest(testCase{
+		args:   []string{"-i", "yaml", "del(tmp)"},
+		in:     []byte("name: a\ntmp: 1\n---\nname: b\ntmp: 2\n"),
+		stdout: []byte("name: a\n---\nname: b\n"),
+	}))
+
+	t.Run("toml table key and array of tables item", runTest(testCase{
+		args: []string{"-i", "toml", "del(server.debug, users[0])"},
+		in: []byte(`title = "x"
+
+[server]
+host = "h"
+debug = true
+
+[[users]]
+name = "a"
+
+[[users]]
+name = "b"
+`),
+		stdout: []byte(`title = 'x'
+
+[server]
+host = 'h'
+
+[[users]]
+name = 'b'
+`),
+	}))
+
+	t.Run("csv row", runTest(testCase{
+		args:   []string{"-i", "csv", "del($this[0])"},
+		in:     []byte("name,age\nbob,40\nalice,30\n"),
+		stdout: []byte("name,age\nalice,30\n"),
+	}))
+
+	t.Run("csv column", runTest(testCase{
+		args:   []string{"-i", "csv", "del($this..age)"},
+		in:     []byte("name,age\nbob,40\nalice,30\n"),
+		stdout: []byte("name\nbob\nalice\n"),
+	}))
+
+	t.Run("xml element", runTest(testCase{
+		args:   []string{"-i", "xml", "del(config.debug)"},
+		in:     []byte("<config>\n  <host>h</host>\n  <debug>true</debug>\n</config>\n"),
+		stdout: []byte("<config>\n  <host>h</host>\n</config>\n"),
+	}))
+
+	t.Run("ini section key", runTest(testCase{
+		args:   []string{"-i", "ini", "del(server.debug)"},
+		in:     []byte("[server]\nhost = h\ndebug = true\n"),
+		stdout: []byte("[server]\nhost = h\n"),
+	}))
+
+	t.Run("hcl attribute", runTest(testCase{
+		args:   []string{"-i", "hcl", "del(debug)"},
+		in:     []byte("name = \"x\"\ndebug = true\n"),
+		stdout: []byte("name = \"x\"\n"),
+	}))
+
+	t.Run("kdl node", runTest(testCase{
+		args:   []string{"-i", "kdl", "del(debug)"},
+		in:     []byte("name \"x\"\ndebug #true\n"),
+		stdout: []byte("name \"x\"\n"),
 	}))
 }

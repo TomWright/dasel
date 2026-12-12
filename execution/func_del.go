@@ -9,27 +9,14 @@ import (
 // FuncDel deletes the values selected by each argument from the data it is
 // called on, in place, and returns that data.
 // An argument that selects several values, such as a recursive descent, deletes each of them.
+// It takes any number of arguments, so that spreading an empty list deletes nothing.
 var FuncDel = NewFunc(
 	"del",
 	func(ctx context.Context, data *model.Value, args model.Values) (*model.Value, error) {
-		targets := make(model.Values, 0, len(args))
-		for _, arg := range args {
-			if !arg.IsBranch() {
-				targets = append(targets, arg)
-				continue
-			}
-			if err := arg.RangeSlice(func(_ int, v *model.Value) error {
-				targets = append(targets, v)
-				return nil
-			}); err != nil {
-				return nil, err
-			}
-		}
-
-		if err := data.DeleteValues(targets...); err != nil {
+		if err := data.DeleteValues(args...); err != nil {
 			return nil, err
 		}
 		return data, nil
 	},
-	ValidateArgsMin(1),
+	nil,
 )

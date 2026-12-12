@@ -37,7 +37,9 @@ func (tc delJSONTest) run(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := execution.ExecuteSelector(context.Background(), tc.s, in, execution.NewOptions(tc.opts...))
+	// $root is the document, as when run from the command line.
+	opts := append([]execution.ExecuteOptionFn{execution.WithVariable("root", in)}, tc.opts...)
+	res, err := execution.ExecuteSelector(context.Background(), tc.s, in, execution.NewOptions(opts...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +162,79 @@ func TestFuncDel(t *testing.T) {
 		opts: []execution.ExecuteOptionFn{execution.WithUnstable()},
 	}.run)
 
+	t.Run("indexes in descending order", delJSONTest{
+		in:   `{"a":[0,1,2,3]}`,
+		s:    `del(a[3], a[0])`,
+		root: `{"a":[1,2]}`,
+	}.run)
+	t.Run("index and filter selecting the same item", delJSONTest{
+		in:   `{"a":[0,1,2,3]}`,
+		s:    `del(a[1], a.filter($this == 1))`,
+		root: `{"a":[0,2,3]}`,
+	}.run)
+	t.Run("range", delJSONTest{
+		in:   `{"a":[0,1,2,3]}`,
+		s:    `del(a[1:3])`,
+		root: `{"a":[0]}`,
+	}.run)
+	t.Run("chained del calls", delJSONTest{
+		in:   `{"a":1,"b":2,"c":3}`,
+		s:    `del(a).del(b)`,
+		root: `{"c":3}`,
+	}.run)
+	t.Run("in map", delJSONTest{
+		in:   `{"a":[{"x":1,"y":2},{"x":3}]}`,
+		s:    `a.map(del(x))`,
+		out:  `[{"y":2},{}]`,
+		root: `{"a":[{"y":2},{}]}`,
+	}.run)
+	t.Run("no arguments", delJSONTest{
+		in:   `{"a":[1,2]}`,
+		s:    `del()`,
+		root: `{"a":[1,2]}`,
+	}.run)
+	t.Run("spread of an empty slice", delJSONTest{
+		in:   `{"a":[]}`,
+		s:    `del(a...)`,
+		root: `{"a":[]}`,
+	}.run)
+	t.Run("spread of a filter with no matches", delJSONTest{
+		in:   `{"a":[1,2]}`,
+		s:    `del(a.filter($this > 5)...)`,
+		root: `{"a":[1,2]}`,
+	}.run)
+	// Assignments and object literals can leave the same value in more than
+	// one entry. Only the entry it was selected from is deleted.
+	t.Run("renaming a key", delJSONTest{
+		in:  `{"a":"s","c":1}`,
+		s:   `{$this..., b: a}.del(a)`,
+		out: `{"c":1,"b":"s"}`,
+	}.run)
+	t.Run("value assigned to another key, deleting the copy", delJSONTest{
+		in:   `{"a":1,"b":0}`,
+		s:    `$this.b = a; $root.del($root.b)`,
+		root: `{"a":1}`,
+	}.run)
+	t.Run("value assigned to another key, deleting the original", delJSONTest{
+		in:   `{"a":1,"b":0}`,
+		s:    `$this.b = a; $root.del($root.a)`,
+		root: `{"b":1}`,
+	}.run)
+	t.Run("value assigned to another key, deleting both", delJSONTest{
+		in:   `{"a":1,"b":0}`,
+		s:    `$this.b = a; $root.del($root.a, $root.b)`,
+		root: `{}`,
+	}.run)
+	t.Run("filtered copy kept while deleting the originals by spread", delJSONTest{
+		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
+		s:    `$this.keep = users.filter(admin); $root.del($root.users...)`,
+		root: `{"keep":[{"name":"a","admin":true}],"users":[]}`,
+	}.run)
+	t.Run("filtered copy kept while deleting the originals by filter", delJSONTest{
+		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
+		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin))`,
+		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
+	}.run)
 	t.Run("native ordered map", testCase{
 		inFn: func() *model.Value {
 			return model.NewValue(orderedmap.NewMap().
@@ -185,6 +260,26 @@ func TestFuncDel(t *testing.T) {
 		},
 		compareRoot: true,
 	}.run)
+	t.Run("native slice and its key", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("a", int64(1)).Set("b", []any{int64(1), int64(2), int64(3)}))
+		},
+		s: `del(b, b[0])`,
+		outFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("a", int64(1)))
+		},
+		compareRoot: true,
+	}.run)
+	t.Run("native go map holding a slice", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(map[string]any{"a": []any{int64(1), int64(2), int64(3)}})
+		},
+		s: `del(a[1])`,
+		outFn: func() *model.Value {
+			return model.NewValue(map[string]any{"a": []any{int64(1), int64(3)}})
+		},
+		compareRoot: true,
+	}.run)
 	t.Run("native nested slices", testCase{
 		inFn: func() *model.Value {
 			return model.NewValue([]any{[]any{int64(1), int64(2), int64(3)}, int64(4)})
@@ -200,7 +295,7 @@ func TestFuncDel(t *testing.T) {
 func TestFuncDel_Errors(t *testing.T) {
 	run := func(in *model.Value, s string, check func(error) bool) func(*testing.T) {
 		return func(t *testing.T) {
-			_, err := execution.ExecuteSelector(context.Background(), s, in, execution.NewOptions())
+			_, err := execution.ExecuteSelector(context.Background(), s, in, execution.NewOptions(execution.WithVariable("root", in)))
 			if err == nil {
 				t.Fatal("expected error, got nil")
 			}
@@ -213,9 +308,6 @@ func TestFuncDel_Errors(t *testing.T) {
 		return model.NewValue(orderedmap.NewMap().Set("a", []any{int64(1), int64(2)}))
 	}
 
-	t.Run("no args", run(in(), `del()`, func(err error) bool {
-		return strings.Contains(err.Error(), "expects at least 1 arguments")
-	}))
 	t.Run("self", run(in(), `del($this)`, func(err error) bool {
 		return errors.Is(err, model.ErrDeleteSelf)
 	}))
@@ -234,4 +326,15 @@ func TestFuncDel_Errors(t *testing.T) {
 	t.Run("missing key", run(in(), `del(b)`, func(err error) bool {
 		return errors.As(err, &model.MapKeyNotFound{})
 	}))
+	t.Run("list with an item not in the data", run(in(), `del([a, 5])`, func(err error) bool {
+		var notFound model.ErrDeleteTargetNotFound
+		return errors.As(err, &notFound) && notFound.Value.Type() == model.TypeInt
+	}))
+	t.Run("value outside the value called on", run(
+		model.NewValue(orderedmap.NewMap().Set("a", orderedmap.NewMap().Set("x", int64(1))).Set("n", int64(5))),
+		`a.del($root.n)`,
+		func(err error) bool {
+			return errors.As(err, &model.ErrDeleteTargetNotFound{})
+		},
+	))
 }
