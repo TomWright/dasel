@@ -2,11 +2,14 @@ package ini
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
 	"gopkg.in/ini.v1"
-	"strings"
 )
 
 var _ parsing.Writer = (*iniWriter)(nil)
@@ -30,10 +33,11 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		return nil, fmt.Errorf("ini can only represent map values")
 	}
 
-	sections := make([]*iniSection, 0)
-	if err := j.collect(&sections, ini.DefaultSection, value); err != nil {
+	collected := &iniSections{byName: map[string]*iniSection{}}
+	if err := collected.collect(ini.DefaultSection, value); err != nil {
 		return nil, err
 	}
+	sections := collected.list
 
 	w := &iniOutput{comments: !j.options.Compact}
 	doc := value.DocumentComments()
@@ -45,7 +49,7 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		w.pendingBlank = true
 	}
 	for i, sec := range sections {
-		if err := w.section(sec, i == 0); err != nil {
+		if err := w.section(sec, i == 0, doc.Inline); err != nil {
 			return nil, err
 		}
 	}
@@ -62,13 +66,39 @@ type iniSection struct {
 	name  string
 	value *model.Value
 	keys  []model.KeyValue
+	// index holds the position of each key in keys.
+	index map[string]int
+}
+
+// iniSections holds the sections to write, in the order go-ini writes them.
+type iniSections struct {
+	list   []*iniSection
+	byName map[string]*iniSection
+}
+
+// section returns the section with the given name, adding it if there is none.
+// As in go-ini, maps that give the same section name, such as a.b and "a b",
+// are written as one section.
+func (s *iniSections) section(name string, value *model.Value) (*iniSection, error) {
+	if name == "" {
+		return nil, fmt.Errorf("failed to create section %s: %w", name, errors.New("empty section name"))
+	}
+	if sec, ok := s.byName[name]; ok {
+		return sec, nil
+	}
+	sec := &iniSection{name: name, value: value, index: map[string]int{}}
+	s.list = append(s.list, sec)
+	s.byName[name] = sec
+	return sec, nil
 }
 
 // collect gathers the sections to write in the order go-ini writes them:
 // each section before the sections nested within it.
-func (j *iniWriter) collect(sections *[]*iniSection, path string, value *model.Value) error {
-	sec := &iniSection{name: path, value: value}
-	*sections = append(*sections, sec)
+func (s *iniSections) collect(path string, value *model.Value) error {
+	sec, err := s.section(path, value)
+	if err != nil {
+		return err
+	}
 
 	nextSectionName := func(x string) string {
 		path := strings.TrimSpace(strings.TrimPrefix(path, ini.DefaultSection))
@@ -77,20 +107,26 @@ func (j *iniWriter) collect(sections *[]*iniSection, path string, value *model.V
 
 	switch value.Type() {
 	case model.TypeMap:
-		if err := value.RangeMap(func(s string, value *model.Value) error {
+		if err := value.RangeMap(func(key string, value *model.Value) error {
 			switch {
 			case value.IsScalar():
-				sec.keys = append(sec.keys, model.KeyValue{Key: s, Value: value})
+				if key == "" {
+					return fmt.Errorf("failed to create key %s: %w", key, errors.New("error creating new key: empty key name"))
+				}
+				// A key set again keeps its place, with the new value.
+				if i, ok := sec.index[key]; ok {
+					sec.keys[i].Value = value
+					return nil
+				}
+				sec.index[key] = len(sec.keys)
+				sec.keys = append(sec.keys, model.KeyValue{Key: key, Value: value})
 				return nil
 
 			case value.IsSlice():
 				return fmt.Errorf("ini writer cannot represent slice values directly; consider using nested sections")
 
 			case value.IsMap():
-				if err := j.collect(sections, nextSectionName(s), value); err != nil {
-					return err
-				}
-				return nil
+				return s.collect(nextSectionName(key), value)
 
 			default:
 				return fmt.Errorf("ini writer cannot represent value of type %s", value.Type())
@@ -140,11 +176,19 @@ func withInlineComment(s string, comment string) string {
 	return s + " " + parsing.CommentLine(";", parsing.InlineCommentText(comment))
 }
 
-func (w *iniOutput) section(sec *iniSection, first bool) error {
+// section writes a section. The default section is written first, with no
+// header unless docInline, the inline comment of the document, which is the
+// comment on its header, must be written.
+func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error {
 	var c model.Comments
 	if sec.name == ini.DefaultSection && first {
-		// The default section has no header unless it is empty and
-		// the document comments are written separately.
+		// The comments around the default section are the document's,
+		// which are written separately.
+		if docInline != "" && !strings.Contains(docInline, "]") {
+			w.line(withInlineComment("["+sec.name+"]", docInline))
+		} else if docInline != "" {
+			w.commentLines([]string{docInline})
+		}
 		if len(sec.keys) == 0 {
 			return nil
 		}
@@ -152,6 +196,10 @@ func (w *iniOutput) section(sec *iniSection, first bool) error {
 		c = w.entryComments(sec.value)
 		if w.buf.Len() > 0 && ini.PrettySection {
 			w.pendingBlank = true
+		}
+		// go-ini reads a section name up to the last ] on its line.
+		if strings.Contains(c.Inline, "]") {
+			c = inlineCommentBefore(c)
 		}
 		w.commentLines(c.Before)
 		w.line(withInlineComment("["+sec.name+"]", c.Inline))
@@ -176,8 +224,12 @@ func (w *iniOutput) section(sec *iniSection, first bool) error {
 		if ini.PrettyFormat {
 			name += strings.Repeat(" ", alignLength-len(name))
 		}
+		quoted := iniQuoteValue(strVal)
+		if kc.Inline != "" && !inlineCommentFits(quoted, kc.Inline) {
+			kc = inlineCommentBefore(kc)
+		}
 		w.commentLines(kc.Before)
-		w.line(withInlineComment(name+" = "+iniQuoteValue(strVal), kc.Inline))
+		w.line(withInlineComment(name+" = "+quoted, kc.Inline))
 		if len(kc.After) > 0 {
 			w.commentLines(kc.After)
 			w.pendingBlank = true
@@ -189,6 +241,51 @@ func (w *iniOutput) section(sec *iniSection, first bool) error {
 		w.pendingBlank = true
 	}
 	return nil
+}
+
+// inlineCommentBefore returns the comments with the inline comment moved to
+// the end of the comments before the value, for when it can't be written on
+// the value's line.
+func inlineCommentBefore(c model.Comments) model.Comments {
+	c.Before = append(slices.Clone(c.Before), c.Inline)
+	c.Inline = ""
+	return c
+}
+
+// inlineCommentFits returns true if the inline comment can be written after
+// the quoted value without changing the value read back, and is itself read
+// back. It can't when it holds the quote that ends the value, as go-ini reads
+// a value in backticks or triple quotes up to the last quote on its line, or
+// when it ends with a backslash, which continues a value on the next line.
+func inlineCommentFits(quoted string, comment string) bool {
+	plain, _, err := readSingleValue("k = " + quoted)
+	if err != nil {
+		return false
+	}
+	value, readComment, err := readSingleValue(withInlineComment("k = "+quoted, comment))
+	if err != nil {
+		return false
+	}
+	want := parsing.StripCommentMarker(withInlineComment("", comment), ";")
+	return value == plain && readComment == want
+}
+
+// readSingleValue reads a document holding a single key named k, and
+// returns its value and inline comment.
+func readSingleValue(doc string) (string, string, error) {
+	root, err := (&iniReader{}).Read([]byte(doc))
+	if err != nil {
+		return "", "", err
+	}
+	k, err := root.GetMapKey("k")
+	if err != nil {
+		return "", "", err
+	}
+	value, err := k.StringValue()
+	if err != nil {
+		return "", "", err
+	}
+	return value, k.Comments().Inline, nil
 }
 
 // iniKeyName quotes a key name the way go-ini does.
@@ -211,11 +308,25 @@ func iniQuoteValue(val string) string {
 		return `"""` + val + `"""`
 	case strings.ContainsAny(val, "#;"):
 		return "`" + val + "`"
+	case hasSurroundedQuote(val, '"') || hasSurroundedQuote(val, '\'') || strings.HasPrefix(val, `"""`):
+		// The reader would remove the quotes, or read a value in triple quotes.
+		return "`" + val + "`"
 	case len(strings.TrimSpace(val)) != len(val):
+		// The reader can't remove the quotes around a value with a quote in it.
+		if strings.Contains(val, `"`) {
+			return "`" + val + "`"
+		}
 		return `"` + val + `"`
 	default:
 		return val
 	}
+}
+
+// hasSurroundedQuote returns true if the value starts and ends with the
+// quote, and has no other quote of that kind, as go-ini checks.
+func hasSurroundedQuote(in string, quote byte) bool {
+	return len(in) >= 2 && in[0] == quote && in[len(in)-1] == quote &&
+		strings.IndexByte(in[1:], quote) == len(in)-2
 }
 
 func valueToString(v *model.Value) (string, error) {

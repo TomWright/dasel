@@ -50,7 +50,7 @@ func (j *tomlWriter) Write(value *model.Value) ([]byte, error) {
 	}
 
 	if value.IsMap() {
-		if err := e.writeTableBody(nil, value); err != nil {
+		if err := e.writeTableBody(nil, value, nil); err != nil {
 			return nil, err
 		}
 	} else {
@@ -158,16 +158,25 @@ func (e *tomlEncoder) isArrayOfTables(v *model.Value) bool {
 	return allMaps
 }
 
-// writeTableBody writes the key/values of a table, followed by its sub tables.
-func (e *tomlEncoder) writeTableBody(path []string, m *model.Value) error {
+// writeTableBody writes the key/values of a table, followed by the comments
+// after the table and then its sub tables. The comments come before the sub
+// tables, as anything after them is read back as part of the last sub table.
+func (e *tomlEncoder) writeTableBody(path []string, m *model.Value, after []string) error {
 	kvs, err := m.MapKeyValues()
 	if err != nil {
 		return err
 	}
 	tables := make([]model.KeyValue, 0)
 	for _, kv := range kvs {
-		// TOML has no null, so null values are left out.
+		// TOML has no null, so null values are left out, keeping any
+		// comments around them where they were.
 		if kv.Value.IsNull() {
+			c := e.entryComments(kv.Value)
+			e.commentLines(c.Before)
+			if c.Inline != "" {
+				e.commentLines([]string{c.Inline})
+			}
+			e.after(c.After)
 			continue
 		}
 		if e.isTable(kv.Value) || e.isArrayOfTables(kv.Value) {
@@ -178,6 +187,7 @@ func (e *tomlEncoder) writeTableBody(path []string, m *model.Value) error {
 			return fmt.Errorf("error writing key %q: %w", kv.Key, err)
 		}
 	}
+	e.after(after)
 	for _, kv := range tables {
 		tablePath := append(slices.Clone(path), kv.Key)
 		var err error
@@ -199,7 +209,12 @@ func (e *tomlEncoder) writeKeyValue(key string, v *model.Value) error {
 	if err != nil {
 		return err
 	}
-	val, err := e.inlineValue(v, 0)
+	var val string
+	if isMultilineString(v) {
+		val, err = encodeString(v, true)
+	} else {
+		val, err = e.inlineValue(v, 0)
+	}
 	if err != nil {
 		return err
 	}
@@ -225,11 +240,7 @@ func (e *tomlEncoder) writeTable(path []string, m *model.Value) error {
 	}
 	c := e.entryComments(m)
 	e.header("["+h+"]", c)
-	if err := e.writeTableBody(path, m); err != nil {
-		return err
-	}
-	e.after(c.After)
-	return nil
+	return e.writeTableBody(path, m, c.After)
 }
 
 func (e *tomlEncoder) writeArrayOfTables(path []string, s *model.Value) error {
@@ -254,11 +265,7 @@ func (e *tomlEncoder) writeArrayOfTables(path []string, s *model.Value) error {
 			c.After = append(slices.Clone(c.After), sc.After...)
 		}
 		e.header("[["+h+"]]", c)
-		if err := e.writeTableBody(path, item); err != nil {
-			return err
-		}
-		e.after(c.After)
-		return nil
+		return e.writeTableBody(path, item, c.After)
 	})
 }
 
@@ -336,12 +343,29 @@ func (e *tomlEncoder) inlineValue(v *model.Value, depth int) (string, error) {
 
 // encodeScalar returns a scalar as go-toml writes it.
 func encodeScalar(v *model.Value) (string, error) {
+	return encodeString(v, false)
+}
+
+// encodeString returns a scalar as go-toml writes it. If multiline is true, a
+// string holding a line break is written as a multi-line string.
+func encodeString(v *model.Value, multiline bool) (string, error) {
 	var buf bytes.Buffer
-	out, err := encodeRootValue(pkg.NewEncoder(&buf), &buf, v)
+	out, err := encodeRootValue(pkg.NewEncoder(&buf), &buf, v, multiline)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+// isMultilineString returns true if v was read from a multi-line string. Such
+// strings are written as multi-line strings where go-toml allows them, as the
+// value of a key/value in a table.
+func isMultilineString(v *model.Value) bool {
+	if v.Type() != model.TypeString {
+		return false
+	}
+	style, _ := v.MetadataValue(tomlStringStyleKey)
+	return style == tomlStringStyleMultilineBasic || style == tomlStringStyleMultilineLiteral
 }
 
 // encodeKey returns a key as go-toml writes it: bare if it can be, otherwise quoted.
@@ -384,7 +408,7 @@ const rootValueKey = "v"
 // A TOML document root must be a table, so go-toml will only encode these values
 // as part of a key/value pair. We encode against a placeholder key and strip the
 // `<key> = ` prefix back off, leaving go-toml in charge of formatting the value.
-func encodeRootValue(encoder *pkg.Encoder, buf *bytes.Buffer, value *model.Value) ([]byte, error) {
+func encodeRootValue(encoder *pkg.Encoder, buf *bytes.Buffer, value *model.Value, multiline bool) ([]byte, error) {
 	typ, rv, err := goTypeAndValue(value)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert non-map top-level value: %w", err)
@@ -401,10 +425,14 @@ func encodeRootValue(encoder *pkg.Encoder, buf *bytes.Buffer, value *model.Value
 
 	// The inline option keeps maps and lists of maps as inline tables, rather than
 	// go-toml emitting table headers built from the placeholder key.
+	tag := rootValueKey + ",inline"
+	if multiline {
+		tag += ",multiline"
+	}
 	wrapperType := reflect.StructOf([]reflect.StructField{{
 		Name: "F0",
 		Type: typ,
-		Tag:  reflect.StructTag(fmt.Sprintf(`toml:"%s,inline"`, rootValueKey)),
+		Tag:  reflect.StructTag(fmt.Sprintf(`toml:"%s"`, tag)),
 	}})
 	wrapper := reflect.New(wrapperType).Elem()
 	wrapper.Field(0).Set(rv)
