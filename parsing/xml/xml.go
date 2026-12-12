@@ -18,9 +18,9 @@ const xmlChildOrderKey = "xml_child_order"
 // instructions written before an element. Value type: []*xmlProcessingInstruction.
 const xmlProcessingInstructionsKey = "xml_processing_instructions"
 
-// xmlInnerCommentsKey is the metadata key for the number of a value's after
-// comments that were read from inside its element, which held no text or
-// child elements, so that they are written back inside it. Value type: int.
+// xmlInnerCommentsKey is the metadata key for a value's after comments that
+// were read from inside its element, which held no text or child elements, so
+// that they are written back inside it. Value type: []string.
 const xmlInnerCommentsKey = "xml_inner_comments"
 
 var _ parsing.Reader = (*xmlReader)(nil)

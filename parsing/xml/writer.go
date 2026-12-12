@@ -157,11 +157,17 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		return value.Comments()
 	}
 	// readInnerComments returns how many of the after comments were read
-	// from inside the element.
+	// from inside the element. They are only written inside it while they
+	// are still the comments it was read with, as a value assigned over
+	// another keeps the comments of the value it replaces.
 	readInnerComments := func() int {
-		n, _ := value.MetadataValue(xmlInnerCommentsKey)
-		count, _ := n.(int)
-		return max(0, min(count, len(value.Comments().After)))
+		v, _ := value.MetadataValue(xmlInnerCommentsKey)
+		inner, _ := v.([]string)
+		after := value.Comments().After
+		if len(inner) == 0 || len(inner) > len(after) || !slices.Equal(after[:len(inner)], inner) {
+			return 0
+		}
+		return len(inner)
 	}
 	switch value.Type() {
 

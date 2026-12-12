@@ -182,7 +182,7 @@ func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
 				}
 				inner := commentTexts(comments)
 				parsing.AddCommentsAfter(value, inner)
-				value.SetMetadataValue(xmlInnerCommentsKey, len(inner))
+				value.SetMetadataValue(xmlInnerCommentsKey, slices.Clone(inner))
 			}
 		}
 		res = append(res, entry)

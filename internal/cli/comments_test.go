@@ -1,6 +1,10 @@
 package cli_test
 
-import "testing"
+import (
+	"testing"
+
+	_ "github.com/tomwright/dasel/v3/parsing/xml"
+)
 
 const commentedUsers = `# the users
 users:
@@ -104,6 +108,28 @@ age = 30
 [[users]]
 name = 'charlie'
 age = 20
+`),
+	}))
+
+	t.Run("assigning an XML element keeps the comments of the replaced element outside it", runTest(testCase{
+		args: []string{"-i", "xml", "--root", "root.c = root.b"},
+		in: []byte(`<root>
+  <b><!-- inside b --></b>
+  <c>1</c>
+  <!-- after c -->
+
+  <d>2</d>
+</root>
+`),
+		stdout: []byte(`<root>
+  <b>
+    <!-- inside b -->
+  </b>
+  <c></c>
+  <!-- after c -->
+
+  <d>2</d>
+</root>
 `),
 	}))
 }

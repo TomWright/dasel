@@ -112,6 +112,31 @@ c = 1 # c inline
 `,
 	}.run)
 
+	t.Run("arrays and inline tables over several lines in an array", tomlCommentCase{
+		in: `x = [
+  [
+    1, # one
+  ], # nested
+  # after nested
+  [1, [2,
+    3]], # deeper
+  {a = 1, b = [2,
+    3]}, # table
+  's]', # string
+]
+`,
+		out: `x = [
+  [
+    1, # one
+  ], # nested
+  # after nested
+  [1, [2, 3]], # deeper
+  {a = 1, b = [2, 3]}, # table
+  's]', # string
+]
+`,
+	}.run)
+
 	t.Run("inline tables keep the comment on their line", tomlCommentCase{
 		in: `# before t
 t = {a = 1, b = {c = 2}} # t inline

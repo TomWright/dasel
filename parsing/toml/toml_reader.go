@@ -208,7 +208,58 @@ func (c *containerComments) value(v *model.Value, n *unstable.Node) {
 	parsing.AddCommentsBefore(v, c.pending)
 	c.pending = nil
 	c.last = v
-	_, c.lastLine = nodeLines(c.p, n)
+	c.lastLine = nodeEndLine(c.p, n)
+}
+
+// nodeEndLine returns the line a node ends on, or -1 if the node has no
+// position. An array or inline table ends on the line of its closing bracket,
+// which can be after the line of its last value.
+func nodeEndLine(p *unstable.Parser, n *unstable.Node) int {
+	if n.Kind != unstable.Array && n.Kind != unstable.InlineTable {
+		_, end := nodeLines(p, n)
+		return end
+	}
+	end := nodeEnd(p, n)
+	if end <= 0 {
+		return -1
+	}
+	return p.Shape(unstable.Range{Offset: uint32(end - 1), Length: 1}).Start.Line
+}
+
+// nodeEnd returns the offset just after the end of a node in the document, or
+// -1 if the node has no position. An empty array has none.
+func nodeEnd(p *unstable.Parser, n *unstable.Node) int {
+	// go-toml gives an inline table the position of its opening brace.
+	if n.Raw.Length > 0 && n.Kind != unstable.InlineTable {
+		return int(n.Raw.Offset + n.Raw.Length)
+	}
+	end := -1
+	if n.Raw.Length > 0 {
+		end = int(n.Raw.Offset + n.Raw.Length)
+	}
+	i := n.Children()
+	for i.Next() {
+		end = max(end, nodeEnd(p, i.Node()))
+	}
+	if end < 0 || (n.Kind != unstable.Array && n.Kind != unstable.InlineTable) {
+		return end
+	}
+	// Only spaces, commas and comments can come between the last value and
+	// the closing bracket.
+	data := p.Data()
+	for end < len(data) {
+		switch data[end] {
+		case ']', '}':
+			return end + 1
+		case '#':
+			for end < len(data) && data[end] != '\n' {
+				end++
+			}
+			continue
+		}
+		end++
+	}
+	return -1
 }
 
 // end attaches comments left at the end of the container to its last value,

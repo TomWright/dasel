@@ -162,6 +162,79 @@ b: # list
 }
 
 func TestYamlComments_MultiDocument(t *testing.T) {
+	t.Run("a comment also written further into the document", rwTestCase{
+		in: `kind: Service
+---
+#
+# Deployment for X
+#
+
+apiVersion: apps/v1
+spec:
+    #
+    # containers
+    #
+    containers: []
+`,
+		out: `kind: Service
+---
+#
+# Deployment for X
+#
+
+apiVersion: apps/v1
+spec:
+    #
+    # containers
+    #
+    containers: []
+`,
+	}.run)
+	t.Run("a document after ... with no ---", rwTestCase{
+		in: `a: 1
+...
+# head b
+b: 2
+`,
+		out: `a: 1
+---
+# head b
+b: 2
+`,
+	}.run)
+	t.Run("indented comments at the edges of documents", rwTestCase{
+		in: `image: nginx
+    # trailing note
+---
+  # indented head
+
+b: 1
+`,
+		out: `image: nginx
+
+# trailing note
+---
+# indented head
+
+b: 1
+`,
+	}.run)
+	t.Run("a block scalar at the end of a document", rwTestCase{
+		in: `a: 1
+---
+script: |
+    echo hi
+    # not a comment
+# real comment
+`,
+		out: `a: 1
+---
+script: |
+    echo hi
+    # not a comment
+# real comment
+`,
+	}.run)
 	t.Run("documents holding only comments", rwTestCase{
 		in: `# c1
 ---
@@ -383,4 +456,99 @@ z: 1
 		t.Errorf("unexpected output (-want +got):\n%s", diff)
 	}
 	t.Run("read back the same", rwTestCase{in: exp}.run)
+}
+
+func TestYamlComments_CRLF(t *testing.T) {
+	t.Run("a comment before a key", rwTestCase{
+		in:  "apiVersion: v1\r\n# before kind\r\nkind: Pod\r\n",
+		out: "apiVersion: v1\n# before kind\nkind: Pod\n",
+	}.run)
+	t.Run("a comment after an anchor", rwTestCase{
+		in:  "spec:\r\n  template: &tpl # c\r\n    # before labels\r\n    labels:\r\n      a: 1\r\n",
+		out: "spec:\n    template: # c\n        # before labels\n        labels:\n            a: 1\n",
+	}.run)
+}
+
+func TestYamlComments_AfterNestedBlocks(t *testing.T) {
+	t.Run("a comment after a list item followed by a blank line", rwTestCase{
+		in: `items:
+    - name: a
+      deep: 1
+    # after a
+
+    # before b
+    - name: b
+`,
+		out: `items:
+    - name: a
+      deep: 1
+      # after a
+    # before b
+    - name: b
+`,
+	}.run)
+	t.Run("a comment less indented than the block before it", rwTestCase{
+		in: `services:
+    db:
+        image: postgres:16
+        healthcheck:
+            test: x
+            interval: 10s
+        # end of db
+
+    cache:
+        image: redis:7
+`,
+		out: `services:
+    db:
+        image: postgres:16
+        healthcheck:
+            test: x
+            interval: 10s
+        # end of db
+    cache:
+        image: redis:7
+`,
+	}.run)
+	t.Run("comments several levels out", rwTestCase{
+		in: `a:
+    b:
+        c:
+            d: 1
+    # after b
+# after a
+
+e: 1
+`,
+	}.run)
+	t.Run("a comment after a list in a list item", rwTestCase{
+		in: `items:
+    - name: a
+      nested:
+        deep: 1
+        deeper:
+            - x
+            - y
+      # after item a
+    - name: b
+`,
+	}.run)
+	t.Run("a comment after a block scalar", rwTestCase{
+		in: `a:
+    s: |
+        x
+        # content
+    # after s
+b: 1
+`,
+	}.run)
+	t.Run("a comment after the first entry of a list item", rwTestCase{
+		in: `items:
+    - name: a
+    - name: b
+      # after name
+
+      x: 1
+`,
+	}.run)
 }
