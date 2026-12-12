@@ -34,6 +34,12 @@ func (j *yamlWriter) Write(value *model.Value) ([]byte, error) {
 	}
 	if !j.options.Compact {
 		c := value.DocumentComments()
+		// go-yaml does not write the line comment of a block style map or
+		// slice at the root, so it goes on the line before instead.
+		if !onOneLine(res) && c.Inline != "" {
+			c.Before = append(slices.Clone(c.Before), c.Inline)
+			c.Inline = ""
+		}
 		res.LineComment = commentText(c.Inline)
 		res = &yaml.Node{
 			Kind:        yaml.DocumentNode,
@@ -182,7 +188,10 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				}
 				marshalledVal.HeadComment = commentBlock(c.Before)
 				marshalledVal.LineComment = commentText(c.Inline)
-				marshalledVal.FootComment = commentBlock(c.After)
+				// go-yaml writes the foot comment of a map or slice in a
+				// sequence within the next item, so it goes after the last
+				// entry within the item instead.
+				addFootComment(marshalledVal, commentBlock(c.After))
 			}
 			res.Content = append(res.Content, marshalledVal)
 			return nil
@@ -205,6 +214,27 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 	}
 
 	return res, nil
+}
+
+// addFootComment adds a comment after a node in a sequence. The comment of a
+// block style map goes after its last entry, and of a block style slice after
+// its last item, as go-yaml can only keep a comment after those.
+func addFootComment(n *yaml.Node, comment string) {
+	if comment == "" {
+		return
+	}
+	switch {
+	case onOneLine(n):
+	case n.Kind == yaml.MappingNode:
+		n = n.Content[len(n.Content)-2]
+	case n.Kind == yaml.SequenceNode:
+		addFootComment(n.Content[len(n.Content)-1], comment)
+		return
+	}
+	if n.FootComment != "" {
+		comment = n.FootComment + "\n" + comment
+	}
+	n.FootComment = comment
 }
 
 // onOneLine returns true if a node is written on a single line: a scalar, or an

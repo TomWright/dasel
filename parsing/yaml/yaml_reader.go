@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,8 +46,10 @@ const maxExpansionBudget = 1000
 
 // Read reads a value from a byte slice.
 func (j *yamlReader) Read(data []byte) (*model.Value, error) {
+	src := sourceLines(data)
 	d := yaml.NewDecoder(bytes.NewReader(data))
 	res := make([]*yamlValue, 0)
+	docs := make([]*yaml.Node, 0)
 	for {
 		expansionBudget := j.maxExpansionBudget
 		unmarshalled := &yamlValue{
@@ -71,29 +74,29 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 		}
 		if root == nil {
 			unmarshalled.value = model.NewNullValue()
-		} else if err := unmarshalled.UnmarshalYAML(root); err != nil {
-			return nil, err
-		}
-		if doc.Kind == yaml.DocumentNode {
-			c := unmarshalled.value.Comments()
-			c.Before = append(commentLines(doc.HeadComment), c.Before...)
-			c.After = append(c.After, commentLines(doc.FootComment)...)
-			if root != nil {
-				c.Before = append(c.Before, commentLines(root.HeadComment)...)
-				if c.Inline == "" {
-					c.Inline = commentLine(root.LineComment)
-				}
-				c.After = append(commentLines(root.FootComment), c.After...)
+		} else {
+			moveAnchorLineComments(root, src)
+			if err := unmarshalled.UnmarshalYAML(root); err != nil {
+				return nil, err
 			}
-			unmarshalled.value.SetComments(c)
 		}
-		unmarshalled.value.MarkAsDocument()
+		docs = append(docs, &doc)
 		res = append(res, unmarshalled)
+	}
+	for i, yv := range res {
+		yv.value.SetComments(documentComments(docs, i, yv.value, src))
+		yv.value.MarkAsDocument()
 	}
 
 	switch len(res) {
 	case 0:
-		return model.NewNullValue(), nil
+		// go-yaml reads no document from one holding only comments.
+		res := model.NewNullValue()
+		if lines := sourceComments(src, 1, len(src)); len(lines) > 0 {
+			res.SetComments(model.Comments{Before: lines})
+			res.MarkAsDocument()
+		}
+		return res, nil
 	case 1:
 		return res[0].value, nil
 	default:
@@ -187,6 +190,12 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 	case yaml.MappingNode:
 		res := model.NewMapValue()
 		mergeLine := 0
+		// merged holds the values set by the merge key, by key.
+		var merged map[string]*model.Value
+		// pending holds the comments of a merge key that set no keys,
+		// which go before the next key.
+		var pending []string
+		var last *model.Value
 		for i := 0; i < len(value.Content); i += 2 {
 			key := value.Content[i]
 			val := value.Content[i+1]
@@ -197,9 +206,31 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 					return fmt.Errorf("%w at line %d (duplicate at line %d)", ErrYamlDuplicateMergeKey, mergeLine, key.Line)
 				}
 				mergeLine = key.Line
-				if err := yv.mergeInto(res, val); err != nil {
+				keys, values, err := yv.mergeInto(res, val)
+				if err != nil {
 					return err
 				}
+				merged = make(map[string]*model.Value, len(keys))
+				for n, k := range keys {
+					merged[k] = values[n]
+				}
+				// The merge key is not written, so its comments go around
+				// the keys it sets.
+				c := mergeComments(nodeComments(key), nodeComments(val))
+				if len(values) == 0 {
+					pending = slices.Concat(c.Before, commentLines(c.Inline), c.After)
+					continue
+				}
+				first := values[0].Comments()
+				first.Before = slices.Concat(c.Before, first.Before)
+				if first.Inline == "" {
+					first.Inline = c.Inline
+				} else if c.Inline != "" {
+					first.Before = append(first.Before, c.Inline)
+				}
+				values[0].SetComments(first)
+				parsing.AddCommentsAfter(values[len(values)-1], c.After)
+				last = values[len(values)-1]
 				continue
 			}
 
@@ -226,12 +257,22 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 				return fmt.Errorf("keys are expected to be strings: %w", err)
 			}
 
-			newVal.value.SetComments(mergeComments(nodeComments(key), nodeComments(val)))
+			c := mergeComments(nodeComments(key), nodeComments(val))
+			c.Before = append(pending, c.Before...)
+			pending = nil
+			if old, ok := merged[keyStr]; ok {
+				// The key replaces one set by the merge key, so it keeps
+				// the comments that were given to that.
+				c = combineComments(old.Comments(), c)
+			}
+			newVal.value.SetComments(c)
 
 			if err := res.SetMapKey(keyStr, newVal.value); err != nil {
 				return err
 			}
+			last = newVal.value
 		}
+		parsing.AddCommentsAfter(last, pending)
 		yv.value = res
 	case yaml.AliasNode:
 		if yv.expansionBudget != nil {
@@ -248,6 +289,9 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 		if err := newVal.UnmarshalYAML(value.Alias); err != nil {
 			return err
 		}
+		// The comments within the anchored value are written where it is,
+		// and are not repeated wherever it is used.
+		clearComments(newVal.value)
 		yv.value = newVal.value
 		yv.value.SetMetadataValue("yaml-alias", value.Value)
 	}
@@ -257,17 +301,20 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// mergeInto copies the keys of a merge key's (<<) value into res.
+// mergeInto copies the keys of a merge key's (<<) value into res, and
+// returns the keys it set along with their values.
 // The value must be a map, an alias to a map, or a sequence of those.
 // A key that is already in res is not replaced, so explicit keys written before
 // the merge key and keys from earlier maps in a sequence win. Explicit keys written
 // after the merge key replace merged keys when they are set.
 // See https://yaml.org/type/merge.html.
-func (yv *yamlValue) mergeInto(res *model.Value, node *yaml.Node) error {
+func (yv *yamlValue) mergeInto(res *model.Value, node *yaml.Node) ([]string, []*model.Value, error) {
 	sources := []*yaml.Node{node}
 	if node.Kind == yaml.SequenceNode {
 		sources = node.Content
 	}
+	keys := make([]string, 0)
+	values := make([]*model.Value, 0)
 
 	for _, source := range sources {
 		newVal := &yamlValue{
@@ -276,10 +323,10 @@ func (yv *yamlValue) mergeInto(res *model.Value, node *yaml.Node) error {
 			expansionBudget:   yv.expansionBudget,
 		}
 		if err := newVal.UnmarshalYAML(source); err != nil {
-			return err
+			return nil, nil, err
 		}
 		if !newVal.value.IsMap() {
-			return fmt.Errorf("%w: got %s", ErrYamlInvalidMergeValue, newVal.value.Type())
+			return nil, nil, fmt.Errorf("%w: got %s", ErrYamlInvalidMergeValue, newVal.value.Type())
 		}
 
 		if err := newVal.value.RangeMap(func(key string, val *model.Value) error {
@@ -290,12 +337,14 @@ func (yv *yamlValue) mergeInto(res *model.Value, node *yaml.Node) error {
 			if exists {
 				return nil
 			}
+			keys = append(keys, key)
+			values = append(values, val)
 			return res.SetMapKey(key, val)
 		}); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	return nil
+	return keys, values, nil
 }
 
 // parseYAML11Bool parses the YAML 1.1 boolean spellings yes, no, on and off,
@@ -361,6 +410,210 @@ func nodeComments(n *yaml.Node) model.Comments {
 		Before: commentLines(n.HeadComment),
 		Inline: commentLine(n.LineComment),
 		After:  commentLines(n.FootComment),
+	}
+}
+
+// combineComments returns the comments of a value that replaces another,
+// keeping those of the value it replaces.
+func combineComments(old, c model.Comments) model.Comments {
+	res := model.Comments{
+		Before: slices.Concat(old.Before, c.Before),
+		Inline: c.Inline,
+		After:  slices.Concat(old.After, c.After),
+	}
+	if res.Inline == "" {
+		res.Inline = old.Inline
+	} else if old.Inline != "" {
+		res.Before = append(res.Before, old.Inline)
+	}
+	return res
+}
+
+// clearComments removes the comments of a value and the values within it.
+func clearComments(v *model.Value) {
+	v.SetComments(model.Comments{})
+	switch {
+	case v.IsMap():
+		_ = v.RangeMap(func(_ string, item *model.Value) error {
+			clearComments(item)
+			return nil
+		})
+	case v.IsSlice():
+		_ = v.RangeSlice(func(_ int, item *model.Value) error {
+			clearComments(item)
+			return nil
+		})
+	}
+}
+
+// sourceLines returns the lines of a document, for finding comments that
+// go-yaml does not give to any node.
+func sourceLines(data []byte) []string {
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	return strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+}
+
+// sourceComments returns the full-line comments on lines start to end of the
+// source, counted from 1.
+func sourceComments(src []string, start, end int) []string {
+	res := make([]string, 0)
+	for l := max(start, 1); l <= end && l <= len(src); l++ {
+		if line := strings.TrimSpace(src[l-1]); strings.HasPrefix(line, "#") {
+			res = append(res, commentLine(line))
+		}
+	}
+	return res
+}
+
+// isEmptyDocument returns true if a document has no content, such as one
+// holding only comments.
+func isEmptyDocument(doc *yaml.Node) bool {
+	if doc.Kind != yaml.DocumentNode {
+		return false
+	}
+	if len(doc.Content) == 0 {
+		return true
+	}
+	root := doc.Content[0]
+	return root.Kind == yaml.ScalarNode && root.ShortTag() == "!!null" && root.Value == "" && root.Anchor == ""
+}
+
+// documentComments returns the comments around docs[i], whose value is v.
+// go-yaml gives these to the document node and the node at its root. In a
+// stream of several documents it gives the comments at the start of one
+// document to the end of the one before, and loses comments around a
+// document with no content, so there they are read from the source.
+func documentComments(docs []*yaml.Node, i int, v *model.Value, src []string) model.Comments {
+	doc := docs[i]
+	c := v.Comments()
+	if doc.Kind != yaml.DocumentNode {
+		return c
+	}
+	// A document runs from its --- marker to the next document's.
+	start, end := 1, len(src)
+	if i > 0 {
+		start = doc.Line
+	}
+	if i+1 < len(docs) {
+		end = docs[i+1].Line - 1
+	}
+	if isEmptyDocument(doc) {
+		return model.Comments{Before: sourceComments(src, start, end)}
+	}
+	head, foot := commentLines(doc.HeadComment), commentLines(doc.FootComment)
+	if len(docs) > 1 {
+		head, foot = documentSourceComments(doc, src, start, end)
+	}
+	root := doc.Content[0]
+	c.Before = slices.Concat(head, c.Before, commentLines(root.HeadComment))
+	if c.Inline == "" {
+		c.Inline = commentLine(root.LineComment)
+	}
+	c.After = slices.Concat(commentLines(root.FootComment), c.After, foot)
+	return c
+}
+
+// documentSourceComments returns the comments at the start and at the end of
+// a document, on lines start to end of the source, that go-yaml did not give
+// to any node within it. Only comments at the start of their line are
+// returned, as indented ones belong to a node within the document, or could be
+// part of a block scalar.
+func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]string, []string) {
+	root := doc.Content[0]
+	attached := map[string]int{}
+	countComments(root, attached)
+	lines := src[min(max(start, 1), len(src))-1 : min(end, len(src))]
+
+	isMarker := func(line string) bool {
+		for _, marker := range []string{"---", "..."} {
+			if line == marker || strings.HasPrefix(line, marker+" ") || strings.HasPrefix(line, marker+"\t") {
+				rest := strings.TrimSpace(line[len(marker):])
+				return rest == "" || strings.HasPrefix(rest, "#")
+			}
+		}
+		return false
+	}
+	leading := make([]string, 0)
+	first := 0
+	for ; first < len(lines); first++ {
+		line := strings.TrimSpace(lines[first])
+		if line == "" || isMarker(line) || strings.HasPrefix(line, "%") {
+			continue
+		}
+		if !strings.HasPrefix(line, "#") {
+			break
+		}
+		if lines[first][0] == '#' {
+			leading = append(leading, commentLine(line))
+		}
+	}
+	trailing := make([]string, 0)
+	// The lines at the end of a block scalar at the root can start with #.
+	if root.Kind != yaml.ScalarNode || root.Style&(yaml.LiteralStyle|yaml.FoldedStyle) == 0 {
+		for l := len(lines) - 1; l >= first; l-- {
+			line := strings.TrimSpace(lines[l])
+			if line == "" || isMarker(line) {
+				continue
+			}
+			if !strings.HasPrefix(line, "#") {
+				break
+			}
+			if lines[l][0] == '#' {
+				trailing = append(trailing, commentLine(line))
+			}
+		}
+		slices.Reverse(trailing)
+	}
+	unattached := func(lines []string) []string {
+		res := make([]string, 0, len(lines))
+		for _, l := range lines {
+			if attached[l] > 0 {
+				attached[l]--
+				continue
+			}
+			res = append(res, l)
+		}
+		return res
+	}
+	return unattached(leading), unattached(trailing)
+}
+
+// countComments counts the comment lines go-yaml gave to n and the nodes within it.
+func countComments(n *yaml.Node, counts map[string]int) {
+	for _, comment := range []string{n.HeadComment, n.LineComment, n.FootComment} {
+		for _, l := range commentLines(comment) {
+			counts[l]++
+		}
+	}
+	for _, child := range n.Content {
+		countComments(child, counts)
+	}
+}
+
+// moveAnchorLineComments moves the comment at the end of the line of an anchor
+// or tag that starts a block map or sequence on the lines after it. go-yaml
+// gives the comment to the first scalar within the map or sequence, where it
+// is lost if that has a comment of its own, so it is moved to the map or
+// sequence itself, as the comment on the line it starts on. The nodes within
+// n are handled first, so the comment goes to the innermost map or sequence
+// starting on its line, such as a map in a sequence rather than the sequence.
+func moveAnchorLineComments(n *yaml.Node, src []string) {
+	for _, child := range n.Content {
+		moveAnchorLineComments(child, src)
+	}
+	if (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && n.Style&yaml.FlowStyle == 0 &&
+		len(n.Content) > 0 && n.LineComment == "" && n.Line >= 1 && n.Line <= len(src) {
+		first := n.Content[0]
+		for (first.Kind == yaml.MappingNode || first.Kind == yaml.SequenceNode) && len(first.Content) > 0 {
+			first = first.Content[0]
+		}
+		if first.Line > n.Line && first.LineComment != "" {
+			comment, rest, _ := strings.Cut(first.LineComment, "\n")
+			if strings.HasSuffix(strings.TrimSpace(src[n.Line-1]), strings.TrimSpace(comment)) {
+				n.LineComment = comment
+				first.LineComment = rest
+			}
+		}
 	}
 }
 

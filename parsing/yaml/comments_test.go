@@ -160,3 +160,227 @@ b: # list
 		}
 	})
 }
+
+func TestYamlComments_MultiDocument(t *testing.T) {
+	t.Run("documents holding only comments", rwTestCase{
+		in: `# c1
+---
+# c2
+`,
+		out: `# c1
+# c2
+
+null
+`,
+	}.run)
+	t.Run("a document holding only comments between others", rwTestCase{
+		in: `a: 1
+# a foot
+---
+# only comment
+---
+b: 2 # b inline
+`,
+		out: `a: 1
+
+# a foot
+---
+# only comment
+
+null
+---
+b: 2 # b inline
+`,
+	}.run)
+	t.Run("a document holding only comments after another", rwTestCase{
+		in: `a:
+    x: 1
+    # x foot
+# a foot
+---
+# c2
+`,
+		out: `a:
+    x: 1
+    # x foot
+
+# a foot
+---
+# c2
+
+null
+`,
+	}.run)
+	t.Run("comments in every document", rwTestCase{
+		in: `# head 1
+
+a: 1 # a inline
+---
+# head 2
+
+b: 2
+# b foot
+`,
+	}.run)
+	t.Run("only comments", rwTestCase{
+		in: `# only
+`,
+		out: `# only
+
+null
+`,
+	}.run)
+}
+
+func TestYamlComments_Anchors(t *testing.T) {
+	t.Run("comment after an anchor stays with its entry", rwTestCase{
+		in: `base: &base # base inline
+    x: 1 # x inline
+list: &list # list inline
+    - a: 1 # a inline
+items:
+    - &item # item inline
+      y: 2
+`,
+		out: `base: # base inline
+    x: 1 # x inline
+list: # list inline
+    - a: 1 # a inline
+items:
+    # item inline
+    - y: 2
+`,
+	}.run)
+	t.Run("aliases do not repeat the comments of the anchored value", rwTestCase{
+		in: `base: &base
+    # about x
+    x: 1 # x inline
+copy: *base # copy inline
+`,
+		out: `base:
+    # about x
+    x: 1 # x inline
+copy: # copy inline
+    x: 1
+`,
+	}.run)
+	t.Run("comments on merge keys go around the merged keys", rwTestCase{
+		in: `base: &base
+    x: 1 # x inline
+    y: 2
+merged:
+    # before merge
+    <<: *base # merge inline
+    # merge foot
+    z: 3
+replaced:
+    <<: *base # merge inline
+    x: 5 # own inline
+`,
+		out: `base:
+    x: 1 # x inline
+    y: 2
+merged:
+    # before merge
+    x: 1 # merge inline
+    y: 2
+    # merge foot
+    z: 3
+replaced:
+    # merge inline
+    x: 5 # own inline
+    y: 2
+`,
+	}.run)
+	t.Run("comments on a merge key that sets no keys", rwTestCase{
+		in: `base: &base
+    x: 1
+m:
+    x: 2
+    # before merge
+    <<: *base # merge inline
+    y: 3
+`,
+		out: `base:
+    x: 1
+m:
+    x: 2
+    # before merge
+    # merge inline
+    y: 3
+`,
+	}.run)
+}
+
+func TestYamlComments_BlockScalars(t *testing.T) {
+	rwTestCase{
+		in: `# head
+a: | # a inline
+    line1
+    # not a comment
+# before b
+b: >- # b inline
+    x y
+c:
+    - | # item inline
+      t
+`,
+	}.run(t)
+}
+
+func TestYamlComments_AfterSequenceItems(t *testing.T) {
+	item := func(v int64, after ...string) *model.Value {
+		m := model.NewMapValue()
+		if err := m.SetMapKey("a", model.NewIntValue(v)); err != nil {
+			t.Fatal(err)
+		}
+		m.SetComments(model.Comments{After: after})
+		return m
+	}
+	list := model.NewSliceValue()
+	for _, v := range []*model.Value{item(1, "item after"), item(2, "last after")} {
+		if err := list.Append(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nested := model.NewSliceValue()
+	inner := model.NewSliceValue()
+	if err := inner.Append(model.NewIntValue(1)); err != nil {
+		t.Fatal(err)
+	}
+	inner.SetComments(model.Comments{After: []string{"inner after"}})
+	if err := nested.Append(inner); err != nil {
+		t.Fatal(err)
+	}
+	root := model.NewMapValue()
+	for _, kv := range []model.KeyValue{{Key: "item", Value: list}, {Key: "nested", Value: nested}, {Key: "z", Value: model.NewIntValue(1)}} {
+		if err := root.SetMapKey(kv.Key, kv.Value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w, err := yaml.YAML.NewWriter(parsing.WriterOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.Write(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// go-yaml has no place for a comment after a map or slice in a sequence,
+	// so it goes after the last entry within the item.
+	exp := `item:
+    - a: 1
+      # item after
+    - a: 2
+      # last after
+nested:
+    - - 1
+      # inner after
+z: 1
+`
+	if diff := cmp.Diff(exp, string(out)); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
+	}
+	t.Run("read back the same", rwTestCase{in: exp}.run)
+}
