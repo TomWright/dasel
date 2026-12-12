@@ -87,7 +87,7 @@ func commentText(line string) string {
 	if line == "" {
 		return ""
 	}
-	return parsing.CommentLine("#", parsing.InlineCommentText(line))
+	return parsing.CommentLine("#", yamlCommentText(parsing.InlineCommentText(line)))
 }
 
 // commentBlock returns the comment lines as a go-yaml comment.
@@ -95,9 +95,26 @@ func commentBlock(lines []string) string {
 	lines = parsing.CommentLines(lines)
 	res := make([]string, len(lines))
 	for i, l := range lines {
-		res[i] = strings.TrimRight(parsing.CommentLine("#", l), " ")
+		res[i] = strings.TrimRight(parsing.CommentLine("#", yamlCommentText(l)), " ")
 	}
 	return strings.Join(res, "\n")
+}
+
+// yamlCommentText returns a comment line with the characters YAML can't hold
+// in a comment escaped: those that aren't printable, and those go-yaml reads
+// as a line break or a byte order mark.
+func yamlCommentText(text string) string {
+	return parsing.EscapeCommentCharacters(text, func(r rune) bool {
+		switch {
+		case r == '\t', r >= 0x20 && r <= 0x7E:
+			return true
+		case r >= 0xA0 && r <= 0xD7FF:
+			return r != 0x2028 && r != 0x2029
+		case r >= 0xE000 && r <= 0xFFFD:
+			return r != 0xFEFF
+		}
+		return r >= 0x10000
+	})
 }
 
 func (yv *yamlValue) ToNode() (*yaml.Node, error) {

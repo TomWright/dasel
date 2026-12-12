@@ -62,7 +62,34 @@ func (c *nodeConverter) entryComments(v *model.Value) model.Comments {
 	if !c.comments {
 		return model.Comments{}
 	}
-	return v.Comments()
+	return kdlComments(v.Comments())
+}
+
+// kdlComments returns comments with the code points KDL doesn't allow in a
+// document, and those it reads as a line break, escaped.
+func kdlComments(c model.Comments) model.Comments {
+	keep := func(r rune) bool {
+		switch {
+		case r == '\t', r == '\n', r == '\r':
+			return true
+		case r < 0x20, r == 0x7F, r == 0x85, r == 0x2028, r == 0x2029, r == 0xFEFF,
+			r >= 0x200E && r <= 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+			return false
+		}
+		return true
+	}
+	escape := func(lines []string) []string {
+		res := make([]string, len(lines))
+		for i, l := range lines {
+			res[i] = parsing.EscapeCommentCharacters(l, keep)
+		}
+		return res
+	}
+	return model.Comments{
+		Before: escape(c.Before),
+		Inline: parsing.EscapeCommentCharacters(c.Inline, keep),
+		After:  escape(c.After),
+	}
 }
 
 func (c *nodeConverter) document(value *model.Value) (*internal.Document, error) {
@@ -70,7 +97,7 @@ func (c *nodeConverter) document(value *model.Value) (*internal.Document, error)
 	if c.comments {
 		// Only a document's own comments are written around it, not those
 		// of a value selected from within one.
-		dc = value.DocumentComments()
+		dc = kdlComments(value.DocumentComments())
 	}
 
 	if value.Type() != model.TypeMap {

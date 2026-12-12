@@ -1,8 +1,10 @@
 package parsing
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tomwright/dasel/v3/model"
 )
@@ -195,6 +197,30 @@ func CommentLine(marker string, text string) string {
 		return marker + text
 	}
 	return marker + " " + text
+}
+
+// EscapeCommentCharacters returns text with each character keep returns false
+// for, and each byte that isn't valid UTF-8, written as an escape such as
+// \u0001 or \xE9. A comment read from one format can hold characters that
+// another can't hold in a comment, which would make the document unreadable.
+func EscapeCommentCharacters(text string, keep func(rune) bool) string {
+	if utf8.ValidString(text) && !strings.ContainsFunc(text, func(r rune) bool { return !keep(r) }) {
+		return text
+	}
+	var sb strings.Builder
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&sb, `\x%02X`, text[i])
+		case !keep(r):
+			fmt.Fprintf(&sb, `\u%04X`, r)
+		default:
+			sb.WriteRune(r)
+		}
+		i += size
+	}
+	return sb.String()
 }
 
 // CommentLines returns the comment lines with any line holding a line break

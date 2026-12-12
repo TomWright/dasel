@@ -107,8 +107,16 @@ func (e *tomlEncoder) line(s string) {
 
 func (e *tomlEncoder) commentLines(lines []string) {
 	for _, l := range parsing.CommentLines(lines) {
-		e.line(parsing.CommentLine("#", l))
+		e.line(parsing.CommentLine("#", tomlCommentText(l)))
 	}
+}
+
+// tomlCommentText returns a comment line with the control characters other
+// than tab escaped, as TOML comments can't hold them.
+func tomlCommentText(text string) string {
+	return parsing.EscapeCommentCharacters(text, func(r rune) bool {
+		return r == '\t' || r >= 0x20 && r != 0x7F
+	})
 }
 
 // entryComments returns the comments of a value, unless comments are not written.
@@ -133,7 +141,7 @@ func withInlineComment(s string, comment string) string {
 	if comment == "" {
 		return s
 	}
-	return s + " " + parsing.CommentLine("#", parsing.InlineCommentText(comment))
+	return s + " " + parsing.CommentLine("#", tomlCommentText(parsing.InlineCommentText(comment)))
 }
 
 // isTable returns true if the value is written as a [table].

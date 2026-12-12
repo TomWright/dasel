@@ -341,6 +341,76 @@ func TestCommentLines(t *testing.T) {
 	}
 }
 
+func TestEscapeCommentCharacters(t *testing.T) {
+	printable := func(r rune) bool { return r >= 0x20 }
+	tests := []struct{ in, exp string }{
+		{"plain", "plain"},
+		{"a\x01b", `a\u0001b`},
+		{"caf\xe9", `caf\xE9`},
+		{"é 😀", "é 😀"},
+	}
+	for _, tc := range tests {
+		if got := parsing.EscapeCommentCharacters(tc.in, printable); got != tc.exp {
+			t.Errorf("EscapeCommentCharacters(%q): expected %q, got %q", tc.in, tc.exp, got)
+		}
+	}
+}
+
+// TestComments_Characters checks that comments holding characters a format
+// can't hold in a comment, such as control characters or a byte read from a
+// Latin-1 INI file, are written so the document can still be read.
+func TestComments_Characters(t *testing.T) {
+	chars := map[string]string{
+		"control":         "\x01",
+		"vertical tab":    "\x0b",
+		"delete":          "\x7f",
+		"C1 control":      "\x80",
+		"next line":       "\u0085",
+		"line separator":  "\u2028",
+		"bidi override":   "\u202e",
+		"byte order mark": "\ufeff",
+		"noncharacter":    "\uffff",
+		"Latin-1 byte":    "\xe9",
+	}
+	for name, c := range chars {
+		for _, f := range []parsing.Format{yaml.YAML, toml.TOML, hcl.HCL, ini.INI, kdl.KDL, xml.XML} {
+			t.Run(name+" in "+f.String(), func(t *testing.T) {
+				doc := model.NewMapValue()
+				doc.MarkAsDocument()
+				doc.SetComments(model.Comments{Before: []string{"before " + c + " x"}})
+				a := model.NewStringValue("1")
+				a.SetComments(model.Comments{Before: []string{"head " + c}, Inline: "inline " + c})
+				if err := doc.SetMapKey("a", a); err != nil {
+					t.Fatal(err)
+				}
+				w, err := f.NewWriter(parsing.DefaultWriterOptions())
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, err := w.Write(doc)
+				if err != nil {
+					t.Fatalf("could not write: %v", err)
+				}
+				r, err := f.NewReader(parsing.DefaultReaderOptions())
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := r.Read(out)
+				if err != nil {
+					t.Fatalf("could not read %q back: %v", out, err)
+				}
+				v, err := got.GetMapKey("a")
+				if err != nil {
+					t.Fatalf("could not read %q back: %v", out, err)
+				}
+				if s, err := v.StringValue(); err != nil || s != "1" {
+					t.Errorf("expected a to be read back as 1 from %q, got %v", out, v)
+				}
+			})
+		}
+	}
+}
+
 // TestComments_RepeatedMarkers checks that comments starting with their own
 // marker, such as headings and separator lines, are written as they were read.
 func TestComments_RepeatedMarkers(t *testing.T) {

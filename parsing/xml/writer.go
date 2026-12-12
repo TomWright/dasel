@@ -617,6 +617,11 @@ func (e *xmlElement) writeInlineComment(enc *xml.Encoder) error {
 // its markers on lines of their own and each line at the element's
 // indentation.
 func encodeComment(enc *xml.Encoder, text string, depth int, compact bool) error {
+	// XML documents can't hold control characters other than white space,
+	// or U+FFFE and U+FFFF, anywhere.
+	text = parsing.EscapeCommentCharacters(text, func(r rune) bool {
+		return r == '\t' || r == '\n' || r == '\r' || r >= 0x20 && r <= 0xD7FF || r >= 0xE000 && r <= 0xFFFD || r >= 0x10000
+	})
 	comment := xmlComment(text)
 	if strings.ContainsAny(text, "\r\n") {
 		indent := ""
