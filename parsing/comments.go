@@ -347,6 +347,12 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 	// comes before that entry rather than being the inline comment of the
 	// one before it.
 	handle := func(c SourceComment, next *SourceEntry) {
+		// An empty comment after code on its line has nothing to keep. It is
+		// dropped wherever it is, as it is when it would be an inline
+		// comment, so the output doesn't change on another pass.
+		if c.Inline && strings.TrimSpace(strings.Join(c.Lines, "")) == "" {
+			return
+		}
 		if c.Inline && (next == nil || next.Start.Line > c.endLine()) {
 			if prev != nil && (c.Pos.Line == prev.End.Line || c.Pos.Line == prev.InlineLine) && prev.Value.Comments().Inline == "" {
 				SetInlineComment(prev.Value, strings.Join(c.Lines, " "))
