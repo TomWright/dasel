@@ -348,7 +348,7 @@ func encodeScalar(v *model.Value) (string, error) {
 func encodeKey(key string) (string, error) {
 	bare := key != ""
 	for _, c := range []byte(key) {
-		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+		if !isBareKeyChar(c) {
 			bare = false
 			break
 		}
@@ -357,6 +357,11 @@ func encodeKey(key string) (string, error) {
 		return key, nil
 	}
 	return encodeScalar(model.NewStringValue(key))
+}
+
+// isBareKeyChar returns true if c can be used in a bare TOML key.
+func isBareKeyChar(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
 }
 
 // encodeKeyPath returns a dotted table header path.
