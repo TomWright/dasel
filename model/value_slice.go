@@ -86,6 +86,7 @@ func (v *Value) GetSliceIndex(i int) (*Value, error) {
 	}
 
 	res := NewValue(item)
+	res.loc = &location{container: unpacked.value.Pointer(), index: i}
 	return res, nil
 }
 
