@@ -16,6 +16,11 @@ type Pos struct {
 	Col  int
 }
 
+// Before returns true if p comes before o.
+func (p Pos) Before(o Pos) bool {
+	return p.Line < o.Line || (p.Line == o.Line && p.Col < o.Col)
+}
+
 // Comment is a comment read from a document.
 type Comment struct {
 	// Text is the comment, including its markers.
@@ -33,7 +38,7 @@ type Node struct {
 	Properties []*Property // ordered
 	Children   []*Node
 
-	// Start and End are where the node was read from, End being the position of its last token.
+	// Start and End are where the node was read from, End being where its last token ends.
 	Start, End Pos
 	// HasChildrenBlock is true if the node was read with a children block,
 	// which starts at ChildrenStart and ends at ChildrenEnd.

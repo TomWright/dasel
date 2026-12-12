@@ -119,6 +119,42 @@ func TestWriter_CompactMode(t *testing.T) {
 	}
 }
 
+func TestWriter_CompactModeReadBack(t *testing.T) {
+	r, err := newKDLReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	val, err := r.Read([]byte("a 1\nb \"x\"\nc {\n    d 1\n    e 2 3\n}\nf 4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := newKDLWriter(parsing.WriterOptions{Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := w.Write(val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := `a 1;b "x";c d=1{e 2 3;};f 4`
+	if string(data) != expected {
+		t.Errorf("expected %q, got %q", expected, string(data))
+	}
+
+	got, err := r.Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal, err := got.EqualTypeValue(val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equal {
+		t.Errorf("expected compact output to read back as %s, got %s", val, got)
+	}
+}
+
 func TestWriter_RoundTrip(t *testing.T) {
 	input := `name "Bob"
 age 76
