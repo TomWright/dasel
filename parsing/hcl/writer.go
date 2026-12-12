@@ -2,11 +2,13 @@ package hcl
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -24,7 +26,9 @@ type hclWriter struct {
 }
 
 // Write writes a value to a byte slice.
-// The document is written as text, with comments, and formatted by hclwrite.
+// The document is built as tokens, with comments, and formatted by hclwrite.
+// Building tokens rather than text keeps names as they are, as hclwrite
+// writes them, even when they aren't valid identifiers.
 func (j *hclWriter) Write(value *model.Value) ([]byte, error) {
 	w := &hclOutput{writer: j, comments: !j.options.Compact}
 	doc := value.DocumentComments()
@@ -42,29 +46,81 @@ func (j *hclWriter) Write(value *model.Value) ([]byte, error) {
 		w.pendingBlank = true
 		w.commentLines(doc.After)
 	}
-	return hclwrite.Format(w.buf.Bytes()), nil
+	f := hclwrite.NewEmptyFile()
+	f.Body().AppendUnstructuredTokens(w.tokens)
+	return f.Bytes(), nil
 }
 
-// hclOutput writes an HCL document as text.
+// hclOutput writes an HCL document as tokens.
 type hclOutput struct {
 	writer   *hclWriter
-	buf      bytes.Buffer
+	tokens   hclwrite.Tokens
 	comments bool
 	// pendingBlank is true when a blank line must come before the next line.
 	pendingBlank bool
 }
 
-func (w *hclOutput) line(s string) {
-	if w.pendingBlank && w.buf.Len() > 0 && !bytes.HasSuffix(w.buf.Bytes(), []byte("\n\n")) {
-		w.buf.WriteString("\n")
+func newToken(t hclsyntax.TokenType, s string) *hclwrite.Token {
+	return &hclwrite.Token{Type: t, Bytes: []byte(s)}
+}
+
+// nameToken returns an attribute or block name, written as it is.
+func nameToken(name string) *hclwrite.Token {
+	return newToken(hclsyntax.TokenIdent, name)
+}
+
+func newlineToken() *hclwrite.Token {
+	return newToken(hclsyntax.TokenNewline, "\n")
+}
+
+// commentToken returns a # comment. Like the comments read by hclsyntax, it
+// includes the line break that ends it.
+func commentToken(text string) *hclwrite.Token {
+	return newToken(hclsyntax.TokenComment, parsing.CommentLine("#", text)+"\n")
+}
+
+// lineEnd returns the token that ends a line: its inline comment if it has
+// one, otherwise a line break.
+func lineEnd(inline string) *hclwrite.Token {
+	if inline == "" {
+		return newlineToken()
+	}
+	return commentToken(parsing.InlineCommentText(inline))
+}
+
+func isLineEnd(t *hclwrite.Token) bool {
+	return t.Type == hclsyntax.TokenNewline || (t.Type == hclsyntax.TokenComment && bytes.HasSuffix(t.Bytes, []byte("\n")))
+}
+
+func appendCommentLines(dst hclwrite.Tokens, lines []string) hclwrite.Tokens {
+	for _, l := range parsing.CommentLines(lines) {
+		dst = append(dst, commentToken(l))
+	}
+	return dst
+}
+
+// startLine writes a blank line if one is pending and the last line written
+// isn't already blank.
+func (w *hclOutput) startLine() {
+	n := len(w.tokens)
+	blank := n > 1 && w.tokens[n-1].Type == hclsyntax.TokenNewline && isLineEnd(w.tokens[n-2])
+	if w.pendingBlank && n > 0 && !blank {
+		w.tokens = append(w.tokens, newlineToken())
 	}
 	w.pendingBlank = false
-	w.buf.WriteString(s + "\n")
+}
+
+// line writes a line of tokens, ending with an inline comment if there is one.
+func (w *hclOutput) line(inline string, tokens ...*hclwrite.Token) {
+	w.startLine()
+	w.tokens = append(w.tokens, tokens...)
+	w.tokens = append(w.tokens, lineEnd(inline))
 }
 
 func (w *hclOutput) commentLines(lines []string) {
 	for _, l := range parsing.CommentLines(lines) {
-		w.line(parsing.CommentLine("#", l))
+		w.startLine()
+		w.tokens = append(w.tokens, commentToken(l))
 	}
 }
 
@@ -83,13 +139,6 @@ func (w *hclOutput) after(lines []string) {
 	}
 	w.commentLines(lines)
 	w.pendingBlank = true
-}
-
-func withInlineComment(s string, comment string) string {
-	if comment == "" {
-		return s
-	}
-	return s + " " + parsing.CommentLine("#", parsing.InlineCommentText(comment))
 }
 
 // hclBlock is a block to write.
@@ -141,10 +190,16 @@ func (w *hclOutput) body(v *model.Value) error {
 			if err := kv.Value.RangeSlice(func(i int, value *model.Value) error {
 				c := w.entryComments(value)
 				if i == 0 {
-					c.Before = append(slices.Clone(sc.Before), c.Before...)
-					if c.Inline == "" {
+					before := slices.Clone(sc.Before)
+					switch {
+					case c.Inline == "":
 						c.Inline = sc.Inline
+					case sc.Inline != "":
+						// The first block has an inline comment of its own,
+						// so the list's goes on the line before it.
+						before = append(before, sc.Inline)
 					}
+					c.Before = append(before, c.Before...)
 				}
 				if i == l-1 {
 					c.After = append(slices.Clone(c.After), sc.After...)
@@ -163,12 +218,12 @@ func (w *hclOutput) body(v *model.Value) error {
 
 	for _, b := range blocks {
 		w.commentLines(b.comments.Before)
-		w.line(withInlineComment(b.name+" {", b.comments.Inline))
+		w.line(b.comments.Inline, nameToken(b.name), newToken(hclsyntax.TokenOBrace, "{"))
 		if err := w.body(b.value); err != nil {
 			return fmt.Errorf("failed to encode %q to hcl block: %w", b.name, err)
 		}
 		w.pendingBlank = false
-		w.line("}")
+		w.line("", newToken(hclsyntax.TokenCBrace, "}"))
 		w.after(b.comments.After)
 	}
 
@@ -182,61 +237,142 @@ func (w *hclOutput) attribute(name string, v *model.Value) error {
 		return fmt.Errorf("failed to encode attribute %q: %w", name, err)
 	}
 	w.commentLines(c.Before)
-	// The inline comment of a value written over several lines goes at the
-	// end of its first line, after the opening bracket.
-	if first, rest, ok := strings.Cut(val, "\n"); ok && c.Inline != "" {
-		val = withInlineComment(first, c.Inline) + "\n" + rest
-		c.Inline = ""
-	}
-	w.line(withInlineComment(name+" = "+val, c.Inline))
+	w.startLine()
+	w.tokens = append(w.tokens, nameToken(name), newToken(hclsyntax.TokenEqual, "="))
+	w.tokens = appendLine(w.tokens, val, nil, c.Inline)
 	w.after(c.After)
 	return nil
 }
 
-// expression returns a value as written after "name = ".
-// Lists whose items have comments are written over several lines so the
-// comments can be kept.
-func (w *hclOutput) expression(v *model.Value) (string, error) {
-	if v.IsSlice() {
-		items := make([]string, 0)
-		comments := make([]model.Comments, 0)
-		multiline := false
-		if err := v.RangeSlice(func(_ int, item *model.Value) error {
-			s, err := w.expression(item)
-			if err != nil {
-				return err
-			}
-			c := w.entryComments(item)
-			if !c.IsEmpty() {
-				multiline = true
-			}
-			items = append(items, s)
-			comments = append(comments, c)
-			return nil
-		}); err != nil {
-			return "", err
+// appendLine appends the tokens of a value, followed by suffix if it isn't
+// nil, and ends the line with the value's inline comment.
+// The inline comment of a list or object written with its opening bracket on
+// a line of its own goes after that bracket. Any other value's goes at the
+// end of its last line. Both are read back as the value's inline comment.
+func appendLine(dst hclwrite.Tokens, val hclwrite.Tokens, suffix *hclwrite.Token, inline string) hclwrite.Tokens {
+	opensLine := len(val) > 1 &&
+		(val[0].Type == hclsyntax.TokenOBrack || val[0].Type == hclsyntax.TokenOBrace) &&
+		val[1].Type == hclsyntax.TokenNewline
+	if inline != "" && opensLine {
+		dst = append(dst, val[0], lineEnd(inline))
+		dst = append(dst, val[2:]...)
+		inline = ""
+	} else {
+		dst = append(dst, val...)
+	}
+	if suffix != nil {
+		dst = append(dst, suffix)
+	}
+	return append(dst, lineEnd(inline))
+}
+
+// appendEntry appends a list item or object attribute on lines of its own,
+// along with its comments. name is empty for a list item.
+func appendEntry(dst hclwrite.Tokens, name hclwrite.Tokens, val hclwrite.Tokens, suffix *hclwrite.Token, c model.Comments, last bool) hclwrite.Tokens {
+	dst = appendCommentLines(dst, c.Before)
+	dst = append(dst, name...)
+	dst = appendLine(dst, val, suffix, c.Inline)
+	if len(c.After) > 0 {
+		dst = appendCommentLines(dst, c.After)
+		if !last {
+			// A blank line keeps them after this entry rather than before the next.
+			dst = append(dst, newlineToken())
 		}
-		if multiline {
-			var b strings.Builder
-			b.WriteString("[\n")
-			for i, item := range items {
-				for _, l := range parsing.CommentLines(comments[i].Before) {
-					b.WriteString(parsing.CommentLine("#", l) + "\n")
-				}
-				b.WriteString(withInlineComment(item+",", comments[i].Inline) + "\n")
-				for _, l := range parsing.CommentLines(comments[i].After) {
-					b.WriteString(parsing.CommentLine("#", l) + "\n")
-				}
-			}
-			b.WriteString("]")
-			return b.String(), nil
+	}
+	return dst
+}
+
+// expression returns the tokens of a value written after "name = ".
+// Lists and objects holding values with comments are written with one value
+// per line so the comments can be kept. Any other value is written as
+// hclwrite writes it.
+func (w *hclOutput) expression(v *model.Value) (hclwrite.Tokens, error) {
+	if w.comments && hasInnerComments(v) {
+		switch v.Type() {
+		case model.TypeSlice:
+			return w.listExpression(v)
+		case model.TypeMap:
+			return w.objectExpression(v)
 		}
 	}
 	ctyVal, err := w.writer.valueToCty(v)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(hclwrite.TokensForValue(ctyVal).Bytes()), nil
+	return hclwrite.TokensForValue(ctyVal), nil
+}
+
+func (w *hclOutput) listExpression(v *model.Value) (hclwrite.Tokens, error) {
+	l, err := v.SliceLen()
+	if err != nil {
+		return nil, err
+	}
+	res := hclwrite.Tokens{newToken(hclsyntax.TokenOBrack, "["), newlineToken()}
+	if err := v.RangeSlice(func(i int, item *model.Value) error {
+		val, err := w.expression(item)
+		if err != nil {
+			return err
+		}
+		res = appendEntry(res, nil, val, newToken(hclsyntax.TokenComma, ","), item.Comments(), i == l-1)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return append(res, newToken(hclsyntax.TokenCBrack, "]")), nil
+}
+
+func (w *hclOutput) objectExpression(v *model.Value) (hclwrite.Tokens, error) {
+	kvs, err := v.MapKeyValues()
+	if err != nil {
+		return nil, err
+	}
+	// The keys are sorted, as they are in objects written by hclwrite.
+	slices.SortFunc(kvs, func(a, b model.KeyValue) int {
+		return strings.Compare(a.Key, b.Key)
+	})
+	res := hclwrite.Tokens{newToken(hclsyntax.TokenOBrace, "{"), newlineToken()}
+	for i, kv := range kvs {
+		val, err := w.expression(kv.Value)
+		if err != nil {
+			return nil, err
+		}
+		name := append(objectKeyTokens(kv.Key), newToken(hclsyntax.TokenEqual, "="))
+		res = appendEntry(res, name, val, nil, kv.Value.Comments(), i == len(kvs)-1)
+	}
+	return append(res, newToken(hclsyntax.TokenCBrace, "}")), nil
+}
+
+// objectKeyTokens returns the tokens of an object key as hclwrite writes them: a
+// name if the key is a valid identifier, otherwise a string.
+func objectKeyTokens(key string) hclwrite.Tokens {
+	if hclsyntax.ValidIdentifier(key) {
+		return hclwrite.Tokens{nameToken(key)}
+	}
+	return hclwrite.TokensForValue(cty.StringVal(key))
+}
+
+// errHasComments stops hasInnerComments looking once comments are found.
+var errHasComments = errors.New("has comments")
+
+// hasInnerComments returns true if any value within v has comments.
+func hasInnerComments(v *model.Value) bool {
+	check := func(item *model.Value) error {
+		if !item.Comments().IsEmpty() || hasInnerComments(item) {
+			return errHasComments
+		}
+		return nil
+	}
+	switch v.Type() {
+	case model.TypeSlice:
+		return errors.Is(v.RangeSlice(func(_ int, item *model.Value) error {
+			return check(item)
+		}), errHasComments)
+	case model.TypeMap:
+		return errors.Is(v.RangeMap(func(_ string, item *model.Value) error {
+			return check(item)
+		}), errHasComments)
+	}
+	return false
 }
 
 func (j *hclWriter) valueToCty(v *model.Value) (cty.Value, error) {
