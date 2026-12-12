@@ -146,9 +146,9 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				marshalledKey.HeadComment = commentBlock(c.Before)
 				marshalledKey.FootComment = commentBlock(c.After)
 				// go-yaml writes the line comment of a scalar, or of an empty
-				// map or slice, after the value, and of any other map or slice
-				// after the key.
-				if marshalledVal.Kind == yaml.ScalarNode || len(marshalledVal.Content) == 0 {
+				// or flow style map or slice, after the value, and of any other
+				// map or slice after the key.
+				if onOneLine(marshalledVal) {
 					marshalledVal.LineComment = commentText(c.Inline)
 				} else {
 					marshalledKey.LineComment = commentText(c.Inline)
@@ -175,7 +175,7 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				// go-yaml has nowhere to keep the line comment of a map or
 				// slice in a sequence, and moves it to the next item, so it
 				// goes on the line before the item instead.
-				if marshalledVal.Kind != yaml.ScalarNode && len(marshalledVal.Content) > 0 && c.Inline != "" {
+				if !onOneLine(marshalledVal) && c.Inline != "" {
 					c.Before = append(slices.Clone(c.Before), c.Inline)
 					c.Inline = ""
 				}
@@ -204,6 +204,12 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 	}
 
 	return res, nil
+}
+
+// onOneLine returns true if a node is written on a single line: a scalar, or an
+// empty or flow style map or slice.
+func onOneLine(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode || len(n.Content) == 0 || n.Style&yaml.FlowStyle != 0
 }
 
 func (yv *yamlValue) MarshalYAML() (any, error) {

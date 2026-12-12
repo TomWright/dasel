@@ -88,6 +88,14 @@ func TestYamlComments_RoundTrip(t *testing.T) {
 		in: `a: {} # inline
 `,
 	}.run)
+	t.Run("flow style values keep their inline comments", rwTestCase{
+		in: `a: [1, 2] # a inline
+b: {x: 1} # b inline
+c:
+    - [1, 2] # item inline
+    - {y: 2} # map item inline
+`,
+	}.run)
 	t.Run("indented comment text", rwTestCase{
 		in: `#   indented
 #
