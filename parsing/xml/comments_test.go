@@ -438,11 +438,11 @@ func TestXmlComments_CommentFreeOutput(t *testing.T) {
 	}
 }
 
-// An empty comment after text, as within an element's text, is dropped
-// rather than written back and then dropped on the next pass.
-func TestXmlComments_EmptyAfterText(t *testing.T) {
-	doc := "<r>\n  <u>line1 <!--  -->\nline2</u>\n  <v>a<!---->b</v>\n</r>\n"
-	exp := "<r>\n  <u>line1 \nline2</u>\n  <v>ab</v>\n</r>\n"
+// An empty comment within an element's text is dropped rather than written
+// back and then dropped on the next pass.
+func TestXmlComments_EmptyWithinText(t *testing.T) {
+	doc := "<r>\n  <u>line1 <!--  -->\nline2</u>\n  <v>a<!---->b</v>\n  <w>\n<!---->0</w>\n</r>\n"
+	exp := "<r>\n  <u>line1 \nline2</u>\n  <v>ab</v>\n  <w>0</w>\n</r>\n"
 	got := writeDoc(t, daselxml.XML, readDoc(t, daselxml.XML, doc), false)
 	if diff := cmp.Diff(exp, got); diff != "" {
 		t.Errorf("unexpected output (-want +got):\n%s", diff)

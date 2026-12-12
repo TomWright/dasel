@@ -516,7 +516,13 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 		return nil
 	}
 
-	if err := writeInner(e.textComments.Before...); err != nil {
+	// Comments around the text are written on its line, where an empty one
+	// would be dropped when read back, so it is left out here.
+	textComments := e.textComments
+	textComments.Before = slices.DeleteFunc(slices.Clone(textComments.Before), isBlank)
+	textComments.After = slices.DeleteFunc(slices.Clone(textComments.After), isBlank)
+
+	if err := writeInner(textComments.Before...); err != nil {
 		return err
 	}
 
@@ -530,12 +536,12 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 		endsWithComment = false
 	}
 
-	if e.textComments.Inline != "" {
-		if err := writeInner(e.textComments.Inline); err != nil {
+	if textComments.Inline != "" {
+		if err := writeInner(textComments.Inline); err != nil {
 			return err
 		}
 	}
-	if err := writeInner(e.textComments.After...); err != nil {
+	if err := writeInner(textComments.After...); err != nil {
 		return err
 	}
 
@@ -665,4 +671,8 @@ func escapeComment(text string) string {
 		text = strings.ReplaceAll(text, "--", "- -")
 	}
 	return text
+}
+
+func isBlank(s string) bool {
+	return strings.TrimSpace(s) == ""
 }
