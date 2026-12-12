@@ -67,9 +67,11 @@ func (v *Value) GetSliceIndex(i int) (*Value, error) {
 }
 
 // getSliceIndex returns the value at the specified index in the slice.
-// If track is true, the index is recorded as where a value stored in the
+// If track is true, the index is recorded as an entry a value stored in the
 // slice was read from, unless the slice only passes values along, such as a
-// spread or a branch, so the entry the values were selected from is kept.
+// spread or a branch, as that says nothing about which entry it was selected
+// from. A value that is not stored as a *Value is new, so its index is always
+// recorded.
 func (v *Value) getSliceIndex(i int, track bool) (*Value, error) {
 	unpacked := v.UnpackKinds(reflect.Interface, reflect.Pointer)
 	if !unpacked.isSlice() {

@@ -265,6 +265,21 @@ func TestFuncDel(t *testing.T) {
 		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin))`,
 		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
 	}.run)
+	t.Run("filtered copy kept while deleting the originals by spread filter", delJSONTest{
+		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
+		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin)...)`,
+		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
+	}.run)
+	t.Run("filtered copy kept while deleting the originals by filter of a filter", delJSONTest{
+		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
+		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin).filter(true))`,
+		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
+	}.run)
+	t.Run("copy kept while deleting the original by index of a range", delJSONTest{
+		in:   `{"keep":0,"users":[{"name":"a"},{"name":"b"}]}`,
+		s:    `$this.keep = users[0]; $root.del($root.users[0:1][0])`,
+		root: `{"keep":{"name":"a"},"users":[{"name":"b"}]}`,
+	}.run)
 	t.Run("while ranging over the same map", delJSONTest{
 		in:   `{"a":1,"b":2,"c":3}`,
 		s:    `$root.mapValues($root.del($root.search($key == "a")))`,
@@ -323,6 +338,46 @@ func TestFuncDel(t *testing.T) {
 		s: `del($this[0][1], $this[0][0], $this[1])`,
 		outFn: func() *model.Value {
 			return model.NewValue([]any{[]any{int64(3)}})
+		},
+		compareRoot: true,
+	}.run)
+	t.Run("native spread filter", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1), int64(2), int64(3)}))
+		},
+		s: `del(b.filter($this > 1)...)`,
+		outFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1)}))
+		},
+		compareRoot: true,
+	}.run)
+	t.Run("native index of a range", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1), int64(2), int64(3)}))
+		},
+		s: `del(b[1:2][0])`,
+		outFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1), int64(3)}))
+		},
+		compareRoot: true,
+	}.run)
+	t.Run("native filter of a filter", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1), int64(2), int64(3)}))
+		},
+		s: `del(b.filter($this > 1).filter($this > 2))`,
+		outFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(1), int64(2)}))
+		},
+		compareRoot: true,
+	}.run)
+	t.Run("native first of a sort", testCase{
+		inFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(3), int64(1), int64(2)}))
+		},
+		s: `del(b.sortBy($this).first())`,
+		outFn: func() *model.Value {
+			return model.NewValue(orderedmap.NewMap().Set("b", []any{int64(3), int64(2)}))
 		},
 		compareRoot: true,
 	}.run)

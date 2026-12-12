@@ -27,16 +27,61 @@ type location struct {
 	index     int // -1 for map entries.
 }
 
-// readFrom records the entry a value was last read from.
+// maxReads is how many of the entries a value was read from are kept.
+// Reading a value from a list made along the way, such as a filter result,
+// uses one up, so several are kept to still know the entry in the data it
+// was read from before that.
+const maxReads = 8
+
+// readLog holds the entries a value was most recently read from, each once.
+// It is not changed once it is set: reading from another entry replaces the
+// whole log, so a log is never seen half changed.
+type readLog struct {
+	last location
+	// earlier are the entries it was read from before that, oldest first.
+	earlier []location
+}
+
+// readFrom records an entry the value was read from.
 // A value that is not stored as a *Value (e.g. an entry of a native Go map or
 // slice) is created on each read, so this is the only way to find its entry
 // again. A value that is stored as a *Value can be held by more than one
 // entry, e.g. after being assigned to another key, and this tells them apart.
+// Values are also read from lists that aren't part of the data, such as a
+// filter result, so a few earlier entries are kept alongside the last one.
+// Reading the same entry again changes nothing.
 func (v *Value) readFrom(container uintptr, key string, index int) {
-	if v.loc == nil {
-		v.loc = &location{}
+	loc := location{container: container, key: key, index: index}
+	l := v.reads
+	if l != nil && l.last == loc {
+		return
 	}
-	*v.loc = location{container: container, key: key, index: index}
+	next := &readLog{last: loc}
+	if l != nil {
+		earlier := make([]location, 0, len(l.earlier)+1)
+		for _, e := range l.earlier {
+			if e != loc {
+				earlier = append(earlier, e)
+			}
+		}
+		earlier = append(earlier, l.last)
+		if len(earlier) > maxReads-1 {
+			earlier = earlier[len(earlier)-(maxReads-1):]
+		}
+		next.earlier = earlier
+	}
+	v.reads = next
+}
+
+// readHistory returns a copy of the entries the value was read from, oldest first.
+func (v *Value) readHistory() []location {
+	l := v.reads
+	if l == nil {
+		return nil
+	}
+	res := make([]location, 0, len(l.earlier)+1)
+	res = append(res, l.earlier...)
+	return append(res, l.last)
 }
 
 // deleteMatch is an entry that has been found to hold a value being deleted.
@@ -49,9 +94,9 @@ type deleteMatch struct {
 
 type valueDeleter struct {
 	candidates []*Value
-	// readFrom is where each candidate was read from when it was selected,
-	// as walking the data, or selecting other values, reads them again.
-	readFrom []*location
+	// reads are the entries each candidate had been read from when it was
+	// selected, as walking the data, or selecting other values, reads them again.
+	reads    [][]location
 	byPtr    map[*Value][]int
 	byLoc    map[location][]int
 	ptrMatch [][]deleteMatch
@@ -62,21 +107,22 @@ type valueDeleter struct {
 	slices []*Value
 }
 
-// Selection is a value to delete, along with where it was read from when it
-// was selected.
+// Selection is a value to delete, along with the entries it had been read
+// from when it was selected.
 type Selection struct {
 	value *Value
-	from  *location
+	reads []location
 	// items are the items of a slice, in case the slice itself is not part of
 	// the data being deleted from.
 	items []Selection
 }
 
-// Select returns the values to delete for the given value, recording where
-// each was last read from. A branch gives one selection for each of its items.
-// A value held by more than one entry, e.g. after being assigned to another
-// key, is deleted from the entry it was read from. Select it before reading it
-// again from somewhere else, such as when selecting the next value to delete.
+// Select returns the values to delete for the given value, recording the
+// entries each has been read from. A branch gives one selection for each of
+// its items. A value held by more than one entry, e.g. after being assigned to
+// another key, is deleted from the entry it was most recently read from that
+// is part of the data. Select it before reading it again from somewhere else,
+// such as when selecting the next value to delete.
 func Select(v *Value) ([]Selection, error) {
 	if !v.IsBranch() {
 		s, err := selectValue(v)
@@ -100,32 +146,24 @@ func Select(v *Value) ([]Selection, error) {
 }
 
 func selectValue(v *Value) (Selection, error) {
-	s := Selection{value: v, from: v.readFromLocation()}
+	s := Selection{value: v, reads: v.readHistory()}
 	if !v.IsSlice() {
 		return s, nil
 	}
 	err := v.rangeSliceUntracked(func(item *Value) error {
-		s.items = append(s.items, Selection{value: item, from: item.readFromLocation()})
+		s.items = append(s.items, Selection{value: item, reads: item.readHistory()})
 		return nil
 	})
 	return s, err
 }
 
-// readFromLocation returns a copy of where the value was last read from.
-func (v *Value) readFromLocation() *location {
-	if v.loc == nil {
-		return nil
-	}
-	loc := *v.loc
-	return &loc
-}
-
 // DeleteValues removes each of the given values from the map or slice that
 // holds it, searching every map and slice within v.
 // Values are matched by identity, so each must have been read from v. A value
-// held by more than one entry is deleted from the entry it was read from.
-// A slice that is not itself part of v, such as the result of a filter or a
-// recursive descent, has each of its items deleted instead, as do branches.
+// held by more than one entry is deleted from the entry it was most recently
+// read from. A slice that is not itself part of v, such as the result of a
+// filter or a recursive descent, has each of its items deleted instead, as do
+// branches.
 // Every value is found before anything is removed, so deleting several
 // entries of the same slice, or an entry and one of its children, is safe.
 func (v *Value) DeleteValues(targets ...*Value) error {
@@ -158,35 +196,35 @@ func (v *Value) DeleteSelections(selected ...[]Selection) error {
 
 	// Candidates are the selected values followed by the items of any that is
 	// a slice, in case the slice itself is not part of v.
-	candidates := make([]*Value, 0, len(selections))
-	readFrom := make([]*location, 0, len(selections))
+	d := &valueDeleter{
+		candidates: make([]*Value, 0, len(selections)),
+		reads:      make([][]location, 0, len(selections)),
+		byPtr:      map[*Value][]int{},
+		byLoc:      map[location][]int{},
+		seen:       map[uintptr]struct{}{},
+	}
+	add := func(s Selection) {
+		d.candidates = append(d.candidates, s.value)
+		d.reads = append(d.reads, s.reads)
+	}
 	items := make([][]int, len(selections))
 	for _, s := range selections {
-		candidates = append(candidates, s.value)
-		readFrom = append(readFrom, s.from)
+		add(s)
 	}
 	for i, s := range selections {
 		for _, item := range s.items {
-			items[i] = append(items[i], len(candidates))
-			candidates = append(candidates, item.value)
-			readFrom = append(readFrom, item.from)
+			items[i] = append(items[i], len(d.candidates))
+			add(item)
 			group = append(group, group[i])
 		}
 	}
-
-	d := &valueDeleter{
-		candidates: candidates,
-		readFrom:   readFrom,
-		byPtr:      map[*Value][]int{},
-		byLoc:      map[location][]int{},
-		ptrMatch:   make([][]deleteMatch, len(candidates)),
-		locMatch:   make([][]deleteMatch, len(candidates)),
-		seen:       map[uintptr]struct{}{},
-	}
+	candidates := d.candidates
+	d.ptrMatch = make([][]deleteMatch, len(candidates))
+	d.locMatch = make([][]deleteMatch, len(candidates))
 	for i, c := range candidates {
 		d.byPtr[c] = append(d.byPtr[c], i)
-		if readFrom[i] != nil {
-			d.byLoc[*readFrom[i]] = append(d.byLoc[*readFrom[i]], i)
+		for _, loc := range d.reads[i] {
+			d.byLoc[loc] = append(d.byLoc[loc], i)
 		}
 	}
 
@@ -263,7 +301,8 @@ func (v *Value) DeleteSelections(selected ...[]Selection) error {
 }
 
 // rangeSliceUntracked calls fn for each item of the slice without recording
-// where the items were read from, so that what they were selected from is kept.
+// it as an entry the items were read from, as the slice is only being looked
+// through to select them.
 func (v *Value) rangeSliceUntracked(fn func(*Value) error) error {
 	length, err := v.SliceLen()
 	if err != nil {
@@ -281,25 +320,36 @@ func (v *Value) rangeSliceUntracked(fn func(*Value) error) error {
 	return nil
 }
 
-// matches returns where the candidate was found.
+// matches returns the entries to delete the candidate from.
 // A value stored in the data is matched by identity. Only fall back to the
-// location it was read from when it is not stored anywhere.
-// A value held by more than one entry is deleted from the entry it was read
-// from when it was selected. If one argument selected it more than once, e.g.
-// a spread or filter over several entries holding it, only the last of those
-// reads is known, so it is deleted from every entry.
+// entries it was read from when it is not stored anywhere.
+// A value held by more than one entry is deleted from the one it was most
+// recently read from before it was selected. Reads from lists that are not
+// part of v, such as a filter result, are passed over, as they are not found.
+// If one argument selected it more than once, e.g. a spread or filter over
+// several entries holding it, it is deleted from every entry.
+// A recursive descent or search reads each entry it passes over, so if it
+// passes over more than one entry holding the value, they can't be told apart.
+// If it wasn't read from any of the entries holding it, e.g. because it went
+// through more than maxReads lists after being read from one, it is deleted
+// from all of them.
 func (d *valueDeleter) matches(candidate int, selectedTwice bool) []deleteMatch {
 	found := d.ptrMatch[candidate]
 	if len(found) == 0 {
-		return d.locMatch[candidate]
+		found = d.locMatch[candidate]
 	}
-	from := d.readFrom[candidate]
-	if len(found) == 1 || from == nil || selectedTwice {
+	if len(found) <= 1 {
 		return found
 	}
-	for _, m := range found {
-		if m.loc == *from {
-			return []deleteMatch{m}
+	if selectedTwice {
+		return found
+	}
+	reads := d.reads[candidate]
+	for i := len(reads) - 1; i >= 0; i-- {
+		for _, m := range found {
+			if m.loc == reads[i] {
+				return []deleteMatch{m}
+			}
 		}
 	}
 	return found
