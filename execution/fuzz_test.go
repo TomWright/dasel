@@ -68,8 +68,6 @@ func FuzzExecuteSelector(f *testing.F) {
 		`toInt("12") + toFloat("1.5")`,
 		`users.groupBy(age > 18)`,
 		`join(",", tags...)`,
-		`del(name, tags[0], ..d)`,
-		`del(users.filter(age > 18))`,
 	} {
 		f.Add(s)
 	}

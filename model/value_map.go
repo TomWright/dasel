@@ -105,7 +105,6 @@ func (v *Value) GetMapKey(key string) (*Value, error) {
 			m.Set(key, newValue)
 			return nil
 		}
-		res.loc = &location{container: reflect.ValueOf(m).Pointer(), key: key, index: -1}
 		return res, nil
 	case v.isStandardMap():
 		unpacked, err := v.UnpackUntilKind(reflect.Map)
@@ -125,7 +124,6 @@ func (v *Value) GetMapKey(key string) (*Value, error) {
 			mapRv.value.SetMapIndex(reflect.ValueOf(key), newValue.value)
 			return nil
 		}
-		res.loc = &location{container: unpacked.value.Pointer(), key: key, index: -1}
 		return res, nil
 	default:
 		return nil, ErrUnexpectedType{

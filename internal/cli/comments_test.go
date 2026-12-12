@@ -37,28 +37,6 @@ other: 1 # other inline
 `),
 	}))
 
-	t.Run("deleting removes the comments of deleted entries", runTest(testCase{
-		args: []string{"-i", "yaml", "--root", `del(users.filter(name == "alice"), other)`},
-		in:   []byte(commentedUsers),
-		stdout: []byte(`# the users
-users:
-    # bob's entry
-    - name: bob # bob inline
-      age: 40
-    # charlie's entry
-    - name: charlie
-      age: 20
-`),
-	}))
-
-	t.Run("del returns the document it was called on", runTest(testCase{
-		args: []string{"-i", "yaml", "del(users)"},
-		in:   []byte(commentedUsers),
-		stdout: []byte(`# other head
-other: 1 # other inline
-`),
-	}))
-
 	t.Run("assigning keeps the comments of the replaced value", runTest(testCase{
 		args: []string{"-i", "yaml", "--root", "other = 2"},
 		in:   []byte(commentedUsers),

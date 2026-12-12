@@ -50,8 +50,6 @@ type Value struct {
 	Metadata map[string]any
 
 	setFn func(*Value) error
-	// loc is where the value was read from, when it is not stored as a *Value.
-	loc *location
 }
 
 // String returns the value as a formatted string, along with type info.

@@ -55,7 +55,6 @@ var (
 		FuncFromEntries,
 		FuncToBool,
 		FuncStringify,
-		FuncDel,
 	)
 )
 
