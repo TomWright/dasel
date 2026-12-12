@@ -52,6 +52,9 @@ type Token struct {
 	Value string
 	Line  int
 	Col   int
+	// End is where the token ends, just after its last character, which is
+	// on a later line than it starts on for a multi-line string.
+	End Pos
 }
 
 // Tokenizer is a KDL tokenizer supporting both v1 and v2.
@@ -151,14 +154,16 @@ func (t *Tokenizer) NextToken() (Token, error) {
 func (t *Tokenizer) read() (Token, error) {
 	tok, err := t.readToken()
 	if err == nil && tok.Type != TokenNewline && tok.Type != TokenEOF {
+		tok.End = Pos{Line: t.line, Col: t.col}
 		t.lastTokenLine = t.line
 	}
 	return tok, err
 }
 
-// LastConsumed returns the position of the last token other than a newline returned by NextToken.
-func (t *Tokenizer) LastConsumed() Pos {
-	return Pos{Line: t.lastConsumed.Line, Col: t.lastConsumed.Col}
+// LastConsumedEnd returns where the last token other than a newline returned
+// by NextToken ends.
+func (t *Tokenizer) LastConsumedEnd() Pos {
+	return t.lastConsumed.End
 }
 
 func (t *Tokenizer) readToken() (Token, error) {
