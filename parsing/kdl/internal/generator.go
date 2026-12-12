@@ -75,8 +75,13 @@ func (g *generator) writeDocument(doc *Document, depth int) error {
 				return err
 			}
 		}
-		if !g.opts.Compact || i < len(doc.Nodes)-1 {
+		if !g.opts.Compact {
 			if err := g.writeNewline(); err != nil {
+				return err
+			}
+		} else if i < len(doc.Nodes)-1 {
+			// Compact output has no line breaks, so nodes are ended by a semicolon.
+			if _, err := fmt.Fprint(g.w, ";"); err != nil {
 				return err
 			}
 		}

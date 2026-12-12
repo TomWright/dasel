@@ -245,7 +245,7 @@ func TestKdlComments_Compact(t *testing.T) {
 		{
 			name: "document",
 			in:   commentedKDL,
-			exp:  `name "app"server port=8080 host="localhost"{tls enabled=#true;}item 1item 2`,
+			exp:  `name "app";server port=8080 host="localhost"{tls enabled=#true;};item 1;item 2`,
 		},
 	}
 	for _, tc := range tests {
