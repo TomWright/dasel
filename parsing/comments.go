@@ -160,12 +160,13 @@ func StripCommentMarker(comment string, marker string) string {
 // CommentLine returns a comment line with the given marker, such as # or //.
 // A space separates the marker from the text, unless the text starts with the
 // marker's first character, so that comments such as "## Section" or a row of
-// # characters are written as they were read.
+// # characters are written as they were read. Text that starts with a /*
+// block comment is still given a space, so it is not written as ///*.
 func CommentLine(marker string, text string) string {
 	if text == "" {
 		return marker
 	}
-	if text[0] == marker[0] {
+	if text[0] == marker[0] && !strings.HasPrefix(text, "/*") {
 		return marker + text
 	}
 	return marker + " " + text

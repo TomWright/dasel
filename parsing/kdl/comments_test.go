@@ -154,7 +154,7 @@ func TestKdlComments_Write(t *testing.T) {
 a 1 /* a inline */
 `,
 			exp: `// a head
-///* nested */
+// /* nested */
 a 1 // a inline
 `,
 		},

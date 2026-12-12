@@ -322,6 +322,7 @@ func TestCommentLine(t *testing.T) {
 		{"//", "/ doc", "/// doc"},
 		{";", "; twice", ";; twice"},
 		{"#", "- item", "# - item"},
+		{"//", "/* nested */", "// /* nested */"},
 	}
 	for _, tc := range tests {
 		if got := parsing.CommentLine(tc.marker, tc.text); got != tc.exp {

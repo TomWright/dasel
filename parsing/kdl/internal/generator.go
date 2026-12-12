@@ -137,7 +137,7 @@ func commentLine(text string) string {
 	if text == "" {
 		return "//"
 	}
-	if text[0] == '/' {
+	if text[0] == '/' && !strings.HasPrefix(text, "/*") {
 		return "//" + text
 	}
 	return "// " + text
