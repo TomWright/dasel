@@ -109,7 +109,8 @@ func (j *iniReader) readSection(s *ini.Section, children map[string][]*ini.Secti
 func readComments(data []byte, root *model.Value, idx *iniIndex) {
 	comments := parsing.NewCommentCollector(root)
 	section := ini.DefaultSection
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 
 	// attached records the first value of each name that comments were attached to.
 	sections := map[string]*model.Value{}
@@ -128,7 +129,8 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 			if closeIdx < 0 {
 				continue
 			}
-			section = strings.TrimSpace(line[1:closeIdx])
+			// go-ini keeps any spaces around the name.
+			section = line[1:closeIdx]
 			values := idx.sections[section]
 			if len(values) == 0 {
 				continue
@@ -145,27 +147,13 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 			if !ok {
 				continue
 			}
-			end := i
-			// Skip the lines of values that continue onto more lines.
-			switch {
-			case strings.HasPrefix(value, `"""`) && !strings.Contains(value[3:], `"""`):
-				for end+1 < len(lines) && !strings.Contains(lines[end+1], `"""`) {
-					end++
-				}
-				if end+1 < len(lines) {
-					end++
-				}
-			default:
-				for strings.HasSuffix(strings.TrimSpace(lines[end]), `\`) && end+1 < len(lines) {
-					end++
-				}
-			}
+			end, comment := valueEnd(lines, i, value)
 			ik := iniKey{section: section, key: name}
 			values := idx.keys[ik]
 			if len(values) > 0 {
 				keys[ik] = values[0]
 				comments.Value(values[0], lineNo, end+1)
-				parsing.SetInlineComment(values[0], iniInlineComment(valueRemainder(value)))
+				parsing.SetInlineComment(values[0], comment)
 			}
 			i = end
 		}
@@ -191,45 +179,105 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 	}
 }
 
-// splitKeyValue splits a key line at its first = or : delimiter.
+// splitKeyValue splits a key line at the first = or : delimiter after the
+// key name, which can be quoted, as go-ini does.
 func splitKeyValue(line string) (string, string, bool) {
-	if len(line) > 0 && (line[0] == '`' || line[0] == '"') {
-		quote := line[:1]
-		if strings.HasPrefix(line, `"""`) {
-			quote = `"""`
-		}
+	quote := ""
+	switch {
+	case len(line) > 6 && strings.HasPrefix(line, `"""`):
+		quote = `"""`
+	case line[0] == '"' || line[0] == '`':
+		quote = line[:1]
+	}
+	name := ""
+	start := 0
+	if quote != "" {
 		end := strings.Index(line[len(quote):], quote)
 		if end < 0 {
 			return "", "", false
 		}
-		name := line[len(quote) : len(quote)+end]
-		rest := strings.TrimSpace(line[len(quote)+end+len(quote):])
-		if rest == "" || (rest[0] != '=' && rest[0] != ':') {
-			return "", "", false
-		}
-		return name, strings.TrimSpace(rest[1:]), true
+		name = strings.TrimSpace(line[len(quote) : len(quote)+end])
+		start = len(quote) + end + len(quote)
 	}
-	i := strings.IndexAny(line, "=:")
-	if i < 0 {
+	i := strings.IndexAny(line[start:], "=:")
+	if i < 0 || (quote == "" && i == 0) {
 		return "", "", false
 	}
-	return strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:]), true
+	if quote == "" {
+		name = strings.TrimSpace(line[:i])
+	}
+	return name, strings.TrimSpace(line[start+i+1:]), true
 }
 
-// valueRemainder returns the part of a value after any quotes around it,
-// which is where an inline comment can be.
-func valueRemainder(value string) string {
-	for _, quote := range []string{`"""`, "`", `"`, "'"} {
-		if !strings.HasPrefix(value, quote) {
-			continue
-		}
-		end := strings.Index(value[len(quote):], quote)
-		if end < 0 {
-			return ""
-		}
-		return value[len(quote)+end+len(quote):]
+// valueEnd returns the index of the last line of the value that starts on
+// lines[i], whose text after the delimiter is value, along with the inline
+// comment after it. It follows go-ini's parser:
+//   - A value in backticks or triple quotes ends at the last closing quote on
+//     its line, or on the first line after it that has one, unless the rest of
+//     that line ends in a backslash.
+//   - Any other value ending in a backslash continues on the next line, and
+//     has no comment.
+//   - Otherwise the comment starts at the first # or ; that is not within
+//     quotes at the start of the value.
+func valueEnd(lines []string, i int, value string) (int, string) {
+	quote := ""
+	switch {
+	case strings.HasPrefix(value, `"""`):
+		quote = `"""`
+	case strings.HasPrefix(value, "`"):
+		quote = "`"
 	}
-	return value
+	if quote != "" {
+		if pos := strings.LastIndex(value[len(quote):], quote); pos >= 0 {
+			return i, iniInlineComment(value[len(quote)+pos+len(quote):])
+		}
+		for end := i + 1; end < len(lines); end++ {
+			pos := strings.LastIndex(lines[end], quote)
+			if pos < 0 {
+				continue
+			}
+			rest := lines[end][pos+len(quote):]
+			if strings.HasSuffix(strings.TrimSpace(rest), `\`) {
+				continue
+			}
+			return end, iniInlineComment(rest)
+		}
+		return len(lines) - 1, ""
+	}
+	if strings.HasSuffix(value, `\`) {
+		end := i
+		for end+1 < len(lines) {
+			end++
+			next := strings.TrimSpace(lines[end])
+			if next == "" || !strings.HasSuffix(next, `\`) {
+				break
+			}
+		}
+		return end, ""
+	}
+	return i, iniInlineComment(value[inlineCommentStart(value):])
+}
+
+// inlineCommentStart returns where the comment in a value can start: after the
+// closing quote if the value starts with a quote, as go-ini skips any # or ;
+// within it. Backslashes escape characters within double quotes.
+func inlineCommentStart(value string) int {
+	if value == "" || (value[0] != '"' && value[0] != '\'') {
+		return 0
+	}
+	quote := value[0]
+	escaped := false
+	for i := 1; i < len(value); i++ {
+		switch {
+		case escaped:
+			escaped = false
+		case quote == '"' && value[i] == '\\':
+			escaped = true
+		case value[i] == quote:
+			return i + 1
+		}
+	}
+	return len(value)
 }
 
 // iniInlineComment returns the comment in the rest of a line, from the first # or ;.
