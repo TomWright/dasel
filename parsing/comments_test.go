@@ -383,6 +383,21 @@ func TestComments_Characters(t *testing.T) {
 				if err := doc.SetMapKey("a", a); err != nil {
 					t.Fatal(err)
 				}
+				if f != ini.INI {
+					// A list, whose items' comments are written within it.
+					item := model.NewStringValue("x")
+					item.SetComments(model.Comments{Before: []string{"item " + c}, Inline: "item inline " + c})
+					l := model.NewSliceValue()
+					if err := l.Append(item); err != nil {
+						t.Fatal(err)
+					}
+					if err := l.Append(model.NewStringValue("y")); err != nil {
+						t.Fatal(err)
+					}
+					if err := doc.SetMapKey("l", l); err != nil {
+						t.Fatal(err)
+					}
+				}
 				w, err := f.NewWriter(parsing.DefaultWriterOptions())
 				if err != nil {
 					t.Fatal(err)

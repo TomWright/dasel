@@ -365,11 +365,11 @@ func (e *tomlEncoder) inlineValue(v *model.Value, depth int) (string, error) {
 		for i, item := range items {
 			c := itemComments[i]
 			for _, l := range parsing.CommentLines(c.Before) {
-				b.WriteString(inner + parsing.CommentLine("#", l) + "\n")
+				b.WriteString(inner + parsing.CommentLine("#", tomlCommentText(l)) + "\n")
 			}
 			b.WriteString(inner + withInlineComment(item+",", c.Inline) + "\n")
 			for _, l := range parsing.CommentLines(c.After) {
-				b.WriteString(inner + parsing.CommentLine("#", l) + "\n")
+				b.WriteString(inner + parsing.CommentLine("#", tomlCommentText(l)) + "\n")
 			}
 		}
 		b.WriteString(strings.Repeat(e.indent, depth) + "]")
