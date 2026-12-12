@@ -3,6 +3,7 @@ package yaml
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -31,7 +32,34 @@ func (j *yamlWriter) Write(value *model.Value) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !j.options.Compact {
+		c := value.DocumentComments()
+		res.LineComment = commentText(c.Inline)
+		res = &yaml.Node{
+			Kind:        yaml.DocumentNode,
+			Content:     []*yaml.Node{res},
+			HeadComment: commentBlock(c.Before),
+			FootComment: commentBlock(c.After),
+		}
+	}
 	return yaml.Marshal(res)
+}
+
+// commentText returns a comment line with its # marker.
+func commentText(line string) string {
+	if line == "" {
+		return ""
+	}
+	return "# " + line
+}
+
+// commentBlock returns the comment lines as a go-yaml comment.
+func commentBlock(lines []string) string {
+	res := make([]string, len(lines))
+	for i, l := range lines {
+		res[i] = strings.TrimRight("# "+l, " ")
+	}
+	return strings.Join(res, "\n")
 }
 
 func (yv *yamlValue) ToNode() (*yaml.Node, error) {
@@ -113,6 +141,20 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 				return err
 			}
 
+			if !yv.compact {
+				c := val.Comments()
+				marshalledKey.HeadComment = commentBlock(c.Before)
+				marshalledKey.FootComment = commentBlock(c.After)
+				// go-yaml writes the line comment of a scalar, or of an empty
+				// map or slice, after the value, and of any other map or slice
+				// after the key.
+				if marshalledVal.Kind == yaml.ScalarNode || len(marshalledVal.Content) == 0 {
+					marshalledVal.LineComment = commentText(c.Inline)
+				} else {
+					marshalledKey.LineComment = commentText(c.Inline)
+				}
+			}
+
 			res.Content = append(res.Content, marshalledKey)
 			res.Content = append(res.Content, marshalledVal)
 
@@ -127,6 +169,19 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			marshalledVal, err := valNode.ToNode()
 			if err != nil {
 				return err
+			}
+			if !yv.compact {
+				c := val.Comments()
+				// go-yaml has nowhere to keep the line comment of a map or
+				// slice in a sequence, and moves it to the next item, so it
+				// goes on the line before the item instead.
+				if marshalledVal.Kind != yaml.ScalarNode && len(marshalledVal.Content) > 0 && c.Inline != "" {
+					c.Before = append(slices.Clone(c.Before), c.Inline)
+					c.Inline = ""
+				}
+				marshalledVal.HeadComment = commentBlock(c.Before)
+				marshalledVal.LineComment = commentText(c.Inline)
+				marshalledVal.FootComment = commentBlock(c.After)
 			}
 			res.Content = append(res.Content, marshalledVal)
 			return nil

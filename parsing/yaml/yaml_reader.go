@@ -54,22 +54,40 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 			maxExpansionDepth: j.maxExpansionDepth,
 			expansionBudget:   &expansionBudget,
 		}
-		if err := d.Decode(&unmarshalled); err != nil {
+		var doc yaml.Node
+		if err := d.Decode(&doc); err != nil {
 			if err == io.EOF {
 				break
 			}
 			return nil, err
 		}
-		if unmarshalled == nil {
-			expansionBudget := j.maxExpansionBudget
-			unmarshalled = &yamlValue{
-				node:              nil,
-				value:             model.NewNullValue(),
-				expansionDepth:    0,
-				maxExpansionDepth: j.maxExpansionDepth,
-				expansionBudget:   &expansionBudget,
+		root := &doc
+		if doc.Kind == yaml.DocumentNode {
+			if len(doc.Content) == 0 {
+				root = nil
+			} else {
+				root = doc.Content[0]
 			}
 		}
+		if root == nil {
+			unmarshalled.value = model.NewNullValue()
+		} else if err := unmarshalled.UnmarshalYAML(root); err != nil {
+			return nil, err
+		}
+		if doc.Kind == yaml.DocumentNode {
+			c := unmarshalled.value.Comments()
+			c.Before = append(commentLines(doc.HeadComment), c.Before...)
+			c.After = append(c.After, commentLines(doc.FootComment)...)
+			if root != nil {
+				c.Before = append(c.Before, commentLines(root.HeadComment)...)
+				if c.Inline == "" {
+					c.Inline = commentLine(root.LineComment)
+				}
+				c.After = append(commentLines(root.FootComment), c.After...)
+			}
+			unmarshalled.value.SetComments(c)
+		}
+		unmarshalled.value.MarkAsDocument()
 		res = append(res, unmarshalled)
 	}
 
@@ -160,6 +178,7 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 			if err := newItem.UnmarshalYAML(item); err != nil {
 				return err
 			}
+			newItem.value.SetComments(nodeComments(item))
 			if err := res.Append(newItem.value); err != nil {
 				return err
 			}
@@ -206,6 +225,8 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 			if err != nil {
 				return fmt.Errorf("keys are expected to be strings: %w", err)
 			}
+
+			newVal.value.SetComments(mergeComments(nodeComments(key), nodeComments(val)))
 
 			if err := res.SetMapKey(keyStr, newVal.value); err != nil {
 				return err
@@ -310,4 +331,50 @@ func parseYAMLInt(s string) (int64, error) {
 		// so we strip them before parsing.
 		return strconv.ParseInt(strings.ReplaceAll(s, "_", ""), 10, 64)
 	}
+}
+
+// commentLines splits a go-yaml comment into its lines, without the # markers.
+func commentLines(comment string) []string {
+	if comment == "" {
+		return nil
+	}
+	res := make([]string, 0)
+	for _, line := range strings.Split(comment, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		res = append(res, commentLine(line))
+	}
+	return res
+}
+
+// commentLine returns a single comment line without its # marker.
+func commentLine(comment string) string {
+	comment = strings.TrimPrefix(strings.TrimSpace(comment), "#")
+	return strings.TrimPrefix(comment, " ")
+}
+
+// nodeComments returns the comments go-yaml attached to the node.
+func nodeComments(n *yaml.Node) model.Comments {
+	return model.Comments{
+		Before: commentLines(n.HeadComment),
+		Inline: commentLine(n.LineComment),
+		After:  commentLines(n.FootComment),
+	}
+}
+
+// mergeComments combines the comments of a mapping key and its value.
+// go-yaml puts the comments around an entry on the key, except the line
+// comment of a scalar, which it puts on the value.
+func mergeComments(key, val model.Comments) model.Comments {
+	res := model.Comments{
+		Before: append(key.Before, val.Before...),
+		Inline: val.Inline,
+		After:  append(key.After, val.After...),
+	}
+	if res.Inline == "" {
+		res.Inline = key.Inline
+	}
+	return res
 }

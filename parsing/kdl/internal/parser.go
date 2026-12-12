@@ -29,7 +29,12 @@ func Parse(input string) (*Document, error) {
 		return nil, err
 	}
 
-	return p.parseDocument(0)
+	doc, err := p.parseDocument(0)
+	if err != nil {
+		return nil, err
+	}
+	doc.Comments = tok.Comments
+	return doc, nil
 }
 
 func (p *Parser) detectVersionMarker(input string) error {
@@ -115,6 +120,7 @@ func (p *Parser) parseNode(depth int) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	node.Start = Pos{Line: tok.Line, Col: tok.Col}
 	if tok.Type == TokenOpenParen {
 		typeAnn, err := p.parseTypeAnnotation()
 		if err != nil {
@@ -140,6 +146,7 @@ func (p *Parser) parseNode(depth int) (*Node, error) {
 	if err := p.parseNodeEntries(node, depth); err != nil {
 		return nil, err
 	}
+	node.End = p.tok.LastConsumed()
 
 	return node, nil
 }
@@ -181,6 +188,9 @@ func (p *Parser) parseNodeEntries(node *Node, depth int) error {
 			if closeTok.Type != TokenCloseBrace {
 				return fmt.Errorf("kdl: expected '}', got %v at line %d, col %d", closeTok.Type, closeTok.Line, closeTok.Col)
 			}
+			node.HasChildrenBlock = true
+			node.ChildrenStart = Pos{Line: tok.Line, Col: tok.Col}
+			node.ChildrenEnd = Pos{Line: closeTok.Line, Col: closeTok.Col}
 
 			// After children block, node must end
 			return p.expectNodeEnd()

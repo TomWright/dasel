@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -95,6 +96,12 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert to element: %w", err)
 	}
+	doc := value.DocumentComments()
+	if len(element.Children) > 0 {
+		element.Children[0].first = true
+		// The document's comments go before its first element, after any processing instructions.
+		element.Children[0].docComments.Before = doc.Before
+	}
 	for _, c := range element.Children {
 		c.compact = j.options.Compact
 		if err := writer.Encode(c); err != nil {
@@ -104,6 +111,17 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 			if err := writer.EncodeToken(xml.CharData("\n")); err != nil {
 				return nil, err
 			}
+		}
+	}
+
+	for _, line := range doc.After {
+		if !j.options.Compact {
+			if err := writer.EncodeToken(xml.CharData("\n")); err != nil {
+				return nil, err
+			}
+		}
+		if err := writer.EncodeToken(xmlComment(line)); err != nil {
+			return nil, fmt.Errorf("failed to encode comment: %w", err)
 		}
 	}
 
@@ -129,13 +147,8 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		}
 		return nil
 	}
-	readComments := func() []*xmlComment {
-		if commentMeta, ok := value.MetadataValue("xml_comments"); ok && commentMeta != nil {
-			if comments, ok := commentMeta.([]*xmlComment); ok {
-				return comments
-			}
-		}
-		return nil
+	readComments := func() model.Comments {
+		return value.Comments()
 	}
 	switch value.Type() {
 
@@ -200,6 +213,15 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 			return nil
 		}); err != nil {
 			return nil, err
+		}
+		// The slice's own comments go before its first element and after its last.
+		if c := el.Comments; len(el.Children) > 0 && !c.IsEmpty() {
+			first, last := el.Children[0], el.Children[len(el.Children)-1]
+			first.Comments.Before = append(slices.Clone(c.Before), first.Comments.Before...)
+			if first.Comments.Inline == "" {
+				first.Comments.Inline = c.Inline
+			}
+			last.Comments.After = append(slices.Clone(last.Comments.After), c.After...)
 		}
 		return el, nil
 	default:
@@ -384,14 +406,9 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 			}
 		}
 	}
-	// Write comments before the element (document-level comments only)
-	// Child-level comments are written by the parent inside its body
-	if e.depth == 0 && len(e.Comments) > 0 {
-		for _, comment := range e.Comments {
-			if strings.Contains(comment.Text, "--") {
-				return fmt.Errorf("comment text cannot contain '--' sequence (invalid XML comment)")
-			}
-			if err := enc.EncodeToken(xml.Comment(comment.Text)); err != nil {
+	if len(e.docComments.Before) > 0 {
+		for _, line := range e.docComments.Before {
+			if err := enc.EncodeToken(xmlComment(line)); err != nil {
 				return fmt.Errorf("failed to encode comment: %w", err)
 			}
 			if !e.compact {
@@ -400,6 +417,15 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 				}
 			}
 		}
+		// A blank line separates the document's comments from the element's.
+		if !e.compact {
+			if err := enc.EncodeToken(xml.CharData("\n")); err != nil {
+				return err
+			}
+		}
+	}
+	if err := e.writeComments(enc, e.Comments.Before, e.first); err != nil {
+		return err
 	}
 	start.Name = xml.Name{Local: e.Name}
 
@@ -416,6 +442,13 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 		return err
 	}
 
+	// The inline comment of an element with children follows its start tag.
+	if len(e.Children) > 0 {
+		if err := e.writeInlineComment(enc); err != nil {
+			return err
+		}
+	}
+
 	// TODO : Handle CDATA sections on write.
 
 	if len(e.Content) > 0 {
@@ -424,35 +457,79 @@ func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error 
 		}
 	}
 
-	// Write children with their preceding comments
 	childDepth := e.depth + 1
-	for _, child := range e.Children {
-		// Write child's comments inside parent, before the child element
-		if len(child.Comments) > 0 {
-			for _, comment := range child.Comments {
-				if strings.Contains(comment.Text, "--") {
-					return fmt.Errorf("comment text cannot contain '--' sequence (invalid XML comment)")
-				}
-				if !e.compact {
-					// Add newline + indentation before comment
-					if err := enc.EncodeToken(xml.CharData("\n" + indentString(childDepth))); err != nil {
-						return err
-					}
-				}
-				if err := enc.EncodeToken(xml.Comment(comment.Text)); err != nil {
-					return fmt.Errorf("failed to encode comment: %w", err)
-				}
-			}
-			// Clear comments so child doesn't write them again
-			child.Comments = nil
-		}
+	for i, child := range e.Children {
 		// Set child depth and compact flag for recursive calls
 		child.depth = childDepth
 		child.compact = e.compact
 		if err := enc.Encode(child); err != nil {
 			return err
 		}
+		// A blank line after comments that follow an element keeps them with
+		// it, rather than with the next element.
+		if !e.compact && len(child.Comments.After) > 0 && i < len(e.Children)-1 {
+			if err := enc.EncodeToken(xml.CharData("\n")); err != nil {
+				return err
+			}
+		}
 	}
 
-	return enc.EncodeToken(start.End())
+	if err := enc.EncodeToken(start.End()); err != nil {
+		return err
+	}
+
+	if len(e.Children) == 0 {
+		if err := e.writeInlineComment(enc); err != nil {
+			return err
+		}
+	}
+	return e.writeComments(enc, e.Comments.After, false)
+}
+
+// writeComments writes comments on lines of their own, at the element's
+// indentation. The encoder starts a new line before each element other than
+// the first, so comments before the first element end with a new line
+// instead of starting with one.
+func (e *xmlElement) writeComments(enc *xml.Encoder, lines []string, beforeFirst bool) error {
+	for _, line := range lines {
+		if !e.compact && !beforeFirst {
+			if err := enc.EncodeToken(xml.CharData("\n" + indentString(e.depth))); err != nil {
+				return err
+			}
+		}
+		if err := enc.EncodeToken(xmlComment(line)); err != nil {
+			return fmt.Errorf("failed to encode comment: %w", err)
+		}
+		if !e.compact && beforeFirst {
+			if err := enc.EncodeToken(xml.CharData("\n")); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (e *xmlElement) writeInlineComment(enc *xml.Encoder) error {
+	if e.Comments.Inline == "" {
+		return nil
+	}
+	if err := enc.EncodeToken(xml.CharData(" ")); err != nil {
+		return err
+	}
+	if err := enc.EncodeToken(xmlComment(e.Comments.Inline)); err != nil {
+		return fmt.Errorf("failed to encode comment: %w", err)
+	}
+	return nil
+}
+
+// xmlComment returns a comment holding text. XML comments can't contain "--",
+// so a space is put between any two dashes.
+func xmlComment(text string) xml.Comment {
+	for strings.Contains(text, "--") {
+		text = strings.ReplaceAll(text, "--", "- -")
+	}
+	if text == "" {
+		return xml.Comment("")
+	}
+	return xml.Comment(" " + text + " ")
 }

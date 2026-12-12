@@ -43,20 +43,83 @@ func GenerateString(doc *Document, opts GenerateOptions) (string, error) {
 type generator struct {
 	w    io.Writer
 	opts GenerateOptions
+	// pendingBlank is true when a blank line must come before the next node,
+	// e.g. after comments that come after a node.
+	pendingBlank bool
 }
 
 func (g *generator) writeDocument(doc *Document, depth int) error {
+	if !g.opts.Compact && len(doc.CommentsBefore) > 0 {
+		if err := g.writeComments(doc.CommentsBefore, depth); err != nil {
+			return err
+		}
+		g.pendingBlank = true
+	}
 	for i, node := range doc.Nodes {
+		if !g.opts.Compact {
+			if g.pendingBlank {
+				if err := g.writeNewline(); err != nil {
+					return err
+				}
+				g.pendingBlank = false
+			}
+			if err := g.writeComments(node.CommentsBefore, depth); err != nil {
+				return err
+			}
+		}
 		if err := g.writeNode(node, depth); err != nil {
 			return err
+		}
+		if !g.opts.Compact && len(node.Children) == 0 && node.CommentInline != "" {
+			if _, err := fmt.Fprint(g.w, " "+commentLine(node.CommentInline)); err != nil {
+				return err
+			}
 		}
 		if !g.opts.Compact || i < len(doc.Nodes)-1 {
 			if err := g.writeNewline(); err != nil {
 				return err
 			}
 		}
+		if !g.opts.Compact && len(node.CommentsAfter) > 0 {
+			if err := g.writeComments(node.CommentsAfter, depth); err != nil {
+				return err
+			}
+			g.pendingBlank = true
+		}
+	}
+	if !g.opts.Compact && len(doc.CommentsAfter) > 0 {
+		if len(doc.Nodes) > 0 {
+			if err := g.writeNewline(); err != nil {
+				return err
+			}
+		}
+		if err := g.writeComments(doc.CommentsAfter, depth); err != nil {
+			return err
+		}
+	}
+	// A blank line is not needed before the end of a children block.
+	g.pendingBlank = false
+	return nil
+}
+
+// writeComments writes full-line comments.
+func (g *generator) writeComments(lines []string, depth int) error {
+	for _, l := range lines {
+		if err := g.writeIndent(depth); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprint(g.w, commentLine(l)+"\n"); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func commentLine(text string) string {
+	if text == "" {
+		return "//"
+	}
+	return "// " + text
 }
 
 func (g *generator) writeNode(node *Node, depth int) error {
@@ -122,16 +185,16 @@ func (g *generator) writeNode(node *Node, depth int) error {
 			if _, err := fmt.Fprint(g.w, " {"); err != nil {
 				return err
 			}
+			if node.CommentInline != "" {
+				if _, err := fmt.Fprint(g.w, " "+commentLine(node.CommentInline)); err != nil {
+					return err
+				}
+			}
 			if err := g.writeNewline(); err != nil {
 				return err
 			}
-			for _, child := range node.Children {
-				if err := g.writeNode(child, depth+1); err != nil {
-					return err
-				}
-				if err := g.writeNewline(); err != nil {
-					return err
-				}
+			if err := g.writeDocument(&Document{Nodes: node.Children}, depth+1); err != nil {
+				return err
 			}
 			if err := g.writeIndent(depth); err != nil {
 				return err

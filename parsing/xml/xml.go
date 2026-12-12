@@ -1,6 +1,7 @@
 package xml
 
 import (
+	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
 )
 
@@ -31,20 +32,27 @@ type xmlProcessingInstruction struct {
 	Value  string
 }
 
-type xmlComment struct {
-	Text string
-}
-
 type xmlElement struct {
 	Name                   string
 	Attrs                  []xmlAttr
 	Children               []*xmlElement
 	Content                string
 	ProcessingInstructions []*xmlProcessingInstruction
-	Comments               []*xmlComment
-	useChildrenOnly        bool
-	compact                bool
-	depth                  int // Tracks nesting depth for proper indentation
+	// Comments are written around the element.
+	Comments model.Comments
+	// docComments are the document's comments, written around the first top-level element.
+	docComments model.Comments
+	// first is true for the first top-level element.
+	first           bool
+	useChildrenOnly bool
+	compact         bool
+	depth           int // Tracks nesting depth for proper indentation
+
+	// The byte offsets the element was read from: start and end surround the
+	// whole element, innerStart and innerEnd its contents.
+	start, end, innerStart, innerEnd int64
+	// value is the value the element was read into.
+	value *model.Value
 }
 
 // appendChild appends child's children (if useChildrenOnly) or the child itself.

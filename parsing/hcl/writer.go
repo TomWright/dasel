@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/tomwright/dasel/v3/model"
@@ -22,32 +24,83 @@ type hclWriter struct {
 }
 
 // Write writes a value to a byte slice.
+// The document is written as text, with comments, and formatted by hclwrite.
 func (j *hclWriter) Write(value *model.Value) ([]byte, error) {
-	f, err := j.valueToFile(value)
-	if err != nil {
+	w := &hclOutput{writer: j, comments: !j.options.Compact}
+	doc := value.DocumentComments()
+	if !w.comments {
+		doc = model.Comments{}
+	}
+	if len(doc.Before) > 0 {
+		w.commentLines(doc.Before)
+		w.pendingBlank = true
+	}
+	if err := w.body(value); err != nil {
 		return nil, err
 	}
-
-	buf := new(bytes.Buffer)
-	if _, err := f.WriteTo(buf); err != nil {
-		return nil, err
+	if len(doc.After) > 0 {
+		w.pendingBlank = true
+		w.commentLines(doc.After)
 	}
-	return buf.Bytes(), nil
+	return hclwrite.Format(w.buf.Bytes()), nil
 }
 
-func (j *hclWriter) valueToFile(v *model.Value) (*hclwrite.File, error) {
-	f := hclwrite.NewEmptyFile()
-
-	body := f.Body()
-
-	if err := j.addValueToBody(nil, v, body); err != nil {
-		return nil, err
-	}
-
-	return f, nil
+// hclOutput writes an HCL document as text.
+type hclOutput struct {
+	writer   *hclWriter
+	buf      bytes.Buffer
+	comments bool
+	// pendingBlank is true when a blank line must come before the next line.
+	pendingBlank bool
 }
 
-func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body *hclwrite.Body) error {
+func (w *hclOutput) line(s string) {
+	if w.pendingBlank && w.buf.Len() > 0 && !bytes.HasSuffix(w.buf.Bytes(), []byte("\n\n")) {
+		w.buf.WriteString("\n")
+	}
+	w.pendingBlank = false
+	w.buf.WriteString(s + "\n")
+}
+
+func (w *hclOutput) commentLines(lines []string) {
+	for _, l := range lines {
+		w.line(parsing.CommentLine("#", l))
+	}
+}
+
+func (w *hclOutput) entryComments(v *model.Value) model.Comments {
+	if !w.comments {
+		return model.Comments{}
+	}
+	return v.Comments()
+}
+
+// after writes the comments after a value, followed by a blank line so they
+// are read back as coming after it rather than before the next value.
+func (w *hclOutput) after(lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	w.commentLines(lines)
+	w.pendingBlank = true
+}
+
+func withInlineComment(s string, comment string) string {
+	if comment == "" {
+		return s
+	}
+	return s + " " + parsing.CommentLine("#", comment)
+}
+
+// hclBlock is a block to write.
+type hclBlock struct {
+	name     string
+	value    *model.Value
+	comments model.Comments
+}
+
+// body writes the attributes of a map, followed by its blocks.
+func (w *hclOutput) body(v *model.Value) error {
 	if !v.IsMap() {
 		return fmt.Errorf("hcl body is expected to be a map, got %s", v.Type())
 	}
@@ -57,27 +110,17 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 		return err
 	}
 
-	blocks := make([]*hclwrite.Block, 0)
+	blocks := make([]hclBlock, 0)
 	for _, kv := range kvs {
 		switch kv.Value.Type() {
 		case model.TypeMap:
-			block, err := j.valueToBlock(kv.Key, previousLabels, kv.Value)
-			if err != nil {
-				return fmt.Errorf("failed to encode %q to hcl block: %w", kv.Key, err)
-			}
-			blocks = append(blocks, block)
+			blocks = append(blocks, hclBlock{name: kv.Key, value: kv.Value, comments: w.entryComments(kv.Value)})
 		case model.TypeSlice:
-			vals := make([]cty.Value, 0)
-
 			allMaps := true
-
 			if err := kv.Value.RangeSlice(func(_ int, value *model.Value) error {
-				ctyVal, err := j.valueToCty(value)
-				if err != nil {
+				if _, err := w.writer.valueToCty(value); err != nil {
 					return err
 				}
-				vals = append(vals, ctyVal)
-
 				if !value.IsMap() {
 					allMaps = false
 				}
@@ -86,35 +129,114 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 				return fmt.Errorf("failed to encode %q: %w", kv.Key, err)
 			}
 
-			if allMaps {
-				if err := kv.Value.RangeSlice(func(_ int, value *model.Value) error {
-					block, err := j.valueToBlock(kv.Key, previousLabels, value)
-					if err != nil {
-						return fmt.Errorf("failed to encode %q to hcl block: %w", kv.Key, err)
-					}
-					blocks = append(blocks, block)
-					return nil
-				}); err != nil {
+			if !allMaps {
+				if err := w.attribute(kv.Key, kv.Value); err != nil {
 					return err
 				}
-			} else {
-				body.SetAttributeValue(kv.Key, cty.TupleVal(vals))
+				continue
 			}
-
+			// The list's own comments go before its first block and after its last.
+			sc := w.entryComments(kv.Value)
+			l, _ := kv.Value.SliceLen()
+			if err := kv.Value.RangeSlice(func(i int, value *model.Value) error {
+				c := w.entryComments(value)
+				if i == 0 {
+					c.Before = append(slices.Clone(sc.Before), c.Before...)
+					if c.Inline == "" {
+						c.Inline = sc.Inline
+					}
+				}
+				if i == l-1 {
+					c.After = append(slices.Clone(c.After), sc.After...)
+				}
+				blocks = append(blocks, hclBlock{name: kv.Key, value: value, comments: c})
+				return nil
+			}); err != nil {
+				return err
+			}
 		default:
-			ctyVal, err := j.valueToCty(kv.Value)
-			if err != nil {
-				return fmt.Errorf("failed to encode attribute %q: %w", kv.Key, err)
+			if err := w.attribute(kv.Key, kv.Value); err != nil {
+				return err
 			}
-			body.SetAttributeValue(kv.Key, ctyVal)
 		}
 	}
 
-	for _, block := range blocks {
-		body.AppendBlock(block)
+	for _, b := range blocks {
+		w.commentLines(b.comments.Before)
+		w.line(withInlineComment(b.name+" {", b.comments.Inline))
+		if err := w.body(b.value); err != nil {
+			return fmt.Errorf("failed to encode %q to hcl block: %w", b.name, err)
+		}
+		w.pendingBlank = false
+		w.line("}")
+		w.after(b.comments.After)
 	}
 
 	return nil
+}
+
+func (w *hclOutput) attribute(name string, v *model.Value) error {
+	c := w.entryComments(v)
+	val, err := w.expression(v)
+	if err != nil {
+		return fmt.Errorf("failed to encode attribute %q: %w", name, err)
+	}
+	w.commentLines(c.Before)
+	// The inline comment of a value written over several lines goes at the
+	// end of its first line, after the opening bracket.
+	if first, rest, ok := strings.Cut(val, "\n"); ok && c.Inline != "" {
+		val = withInlineComment(first, c.Inline) + "\n" + rest
+		c.Inline = ""
+	}
+	w.line(withInlineComment(name+" = "+val, c.Inline))
+	w.after(c.After)
+	return nil
+}
+
+// expression returns a value as written after "name = ".
+// Lists whose items have comments are written over several lines so the
+// comments can be kept.
+func (w *hclOutput) expression(v *model.Value) (string, error) {
+	if v.IsSlice() {
+		items := make([]string, 0)
+		comments := make([]model.Comments, 0)
+		multiline := false
+		if err := v.RangeSlice(func(_ int, item *model.Value) error {
+			s, err := w.expression(item)
+			if err != nil {
+				return err
+			}
+			c := w.entryComments(item)
+			if !c.IsEmpty() {
+				multiline = true
+			}
+			items = append(items, s)
+			comments = append(comments, c)
+			return nil
+		}); err != nil {
+			return "", err
+		}
+		if multiline {
+			var b strings.Builder
+			b.WriteString("[\n")
+			for i, item := range items {
+				for _, l := range comments[i].Before {
+					b.WriteString(parsing.CommentLine("#", l) + "\n")
+				}
+				b.WriteString(withInlineComment(item+",", comments[i].Inline) + "\n")
+				for _, l := range comments[i].After {
+					b.WriteString(parsing.CommentLine("#", l) + "\n")
+				}
+			}
+			b.WriteString("]")
+			return b.String(), nil
+		}
+	}
+	ctyVal, err := w.writer.valueToCty(v)
+	if err != nil {
+		return "", err
+	}
+	return string(hclwrite.TokensForValue(ctyVal).Bytes()), nil
 }
 
 func (j *hclWriter) valueToCty(v *model.Value) (cty.Value, error) {
@@ -179,18 +301,4 @@ func (j *hclWriter) valueToCty(v *model.Value) (cty.Value, error) {
 	default:
 		return cty.Value{}, fmt.Errorf("unhandled type when converting to cty value %q", v.Type())
 	}
-}
-
-func (j *hclWriter) valueToBlock(key string, labels []string, v *model.Value) (*hclwrite.Block, error) {
-	if !v.IsMap() {
-		return nil, fmt.Errorf("must be map")
-	}
-
-	b := hclwrite.NewBlock(key, labels)
-
-	if err := j.addValueToBody(labels, v, b.Body()); err != nil {
-		return nil, err
-	}
-
-	return b, nil
 }

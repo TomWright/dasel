@@ -3,6 +3,26 @@ package internal
 // Document represents a KDL document.
 type Document struct {
 	Nodes []*Node
+	// Comments holds every comment read from the document, in order.
+	Comments []Comment
+	// CommentsBefore and CommentsAfter are written before and after the document's nodes.
+	CommentsBefore []string
+	CommentsAfter  []string
+}
+
+// Pos is a position in a document.
+type Pos struct {
+	Line int
+	Col  int
+}
+
+// Comment is a comment read from a document.
+type Comment struct {
+	// Text is the comment, including its markers.
+	Text string
+	Pos  Pos
+	// Inline is true if the comment follows a token on its line.
+	Inline bool
 }
 
 // Node represents a KDL node.
@@ -12,6 +32,18 @@ type Node struct {
 	Arguments  []*Value
 	Properties []*Property // ordered
 	Children   []*Node
+
+	// Start and End are where the node was read from, End being the position of its last token.
+	Start, End Pos
+	// HasChildrenBlock is true if the node was read with a children block,
+	// which starts at ChildrenStart and ends at ChildrenEnd.
+	HasChildrenBlock           bool
+	ChildrenStart, ChildrenEnd Pos
+
+	// CommentsBefore, CommentInline and CommentsAfter are written around the node.
+	CommentsBefore []string
+	CommentInline  string
+	CommentsAfter  []string
 }
 
 // Property represents a KDL property (key=value pair on a node).

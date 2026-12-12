@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New `del` function that deletes each value selected by its arguments from the value it is called on, and returns that value, e.g. `del(password, users.filter(active == false))`. A call on a nested value such as `config.del(secret)` returns `config`, so use `--root` to write the whole document. It takes any number of arguments, and a spread or a list of selected values deletes each of them.
+- Comments are kept when reading and writing YAML, TOML, HCL, INI, KDL and XML, including when converting between them ([#178](https://github.com/TomWright/dasel/issues/178)). Each value keeps the comments on the lines before it, at the end of its line and on the lines after it, so they stay with the value when it is changed, moved or sorted, and are removed with it by `del`. Comments at the top and bottom of a file stay there. Compact output has no comments, except in XML, which already kept them.
+
 ### Changed
 
+- The TOML writer keeps the order of keys in nested tables rather than sorting them.
+- XML comments are now kept on the shared `comments` metadata rather than `xml_comments`. They are written with a space inside the markers, e.g. `<!-- note -->`, and `--` in a comment is written as `- -` rather than failing. An element holding only text is now read as a string even when a comment comes before it, where it used to be read as a map holding `#text`.
 - Upgrade go-yaml from rc.7 to [v4.0.0](https://pkg.go.dev/go.yaml.in/yaml/v4@v4.0.0), the first stable v4 release.
 - Updated `gopkg.in/ini.v1` to v1.68.0, `github.com/zclconf/go-cty` to v1.20.0 and `github.com/alecthomas/kong` to v1.17.0.
 

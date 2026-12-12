@@ -62,6 +62,13 @@ type Tokenizer struct {
 	col     int
 	Version Version
 	peeked  *Token
+
+	// Comments holds the comments skipped so far.
+	Comments []Comment
+	// lastTokenLine is the line the last token other than a newline ended on.
+	lastTokenLine int
+	// lastConsumed is the last token other than a newline returned by NextToken.
+	lastConsumed Token
 }
 
 // NewTokenizer creates a new tokenizer for the given input.
@@ -114,7 +121,7 @@ func (t *Tokenizer) PeekToken() (Token, error) {
 	if t.peeked != nil {
 		return *t.peeked, nil
 	}
-	tok, err := t.NextToken()
+	tok, err := t.read()
 	if err != nil {
 		return Token{}, err
 	}
@@ -124,12 +131,34 @@ func (t *Tokenizer) PeekToken() (Token, error) {
 
 // NextToken returns the next token from the input.
 func (t *Tokenizer) NextToken() (Token, error) {
+	var tok Token
 	if t.peeked != nil {
-		tok := *t.peeked
+		tok = *t.peeked
 		t.peeked = nil
-		return tok, nil
+	} else {
+		var err error
+		if tok, err = t.read(); err != nil {
+			return tok, err
+		}
 	}
-	return t.readToken()
+	if tok.Type != TokenNewline && tok.Type != TokenEOF {
+		t.lastConsumed = tok
+	}
+	return tok, nil
+}
+
+// read reads the next token from the input.
+func (t *Tokenizer) read() (Token, error) {
+	tok, err := t.readToken()
+	if err == nil && tok.Type != TokenNewline && tok.Type != TokenEOF {
+		t.lastTokenLine = t.line
+	}
+	return tok, err
+}
+
+// LastConsumed returns the position of the last token other than a newline returned by NextToken.
+func (t *Tokenizer) LastConsumed() Pos {
+	return Pos{Line: t.lastConsumed.Line, Col: t.lastConsumed.Col}
 }
 
 func (t *Tokenizer) readToken() (Token, error) {
@@ -252,6 +281,15 @@ func (t *Tokenizer) skipNewline() {
 	}
 }
 
+// recordComment records the comment between start and the current position.
+func (t *Tokenizer) recordComment(start int, pos Pos) {
+	t.Comments = append(t.Comments, Comment{
+		Text:   string(t.input[start:t.pos]),
+		Pos:    pos,
+		Inline: t.lastTokenLine == pos.Line,
+	})
+}
+
 func (t *Tokenizer) skipWhitespaceAndComments() {
 	for t.pos < len(t.input) {
 		ch := t.peek()
@@ -265,16 +303,19 @@ func (t *Tokenizer) skipWhitespaceAndComments() {
 
 		// Line comments
 		if ch == '/' && t.peekAt(1) == '/' {
+			start, startPos := t.pos, Pos{Line: t.line, Col: t.col}
 			t.advance()
 			t.advance()
 			for t.pos < len(t.input) && t.peek() != '\n' && t.peek() != '\r' {
 				t.advance()
 			}
+			t.recordComment(start, startPos)
 			continue
 		}
 
 		// Block comments (nestable)
 		if ch == '/' && t.peekAt(1) == '*' {
+			start, startPos := t.pos, Pos{Line: t.line, Col: t.col}
 			t.advance()
 			t.advance()
 			depth := 1
@@ -291,6 +332,7 @@ func (t *Tokenizer) skipWhitespaceAndComments() {
 					t.advance()
 				}
 			}
+			t.recordComment(start, startPos)
 			continue
 		}
 
