@@ -201,7 +201,8 @@ func selectValue(v *Value, since uint64) (Selection, error) {
 // held by more than one entry is deleted from the entry it was most recently
 // read from. A slice that is not itself part of v, such as the result of a
 // filter or a recursive descent, has each of its items deleted instead, as do
-// branches.
+// branches. An empty slice read from a map or slice outside v is an error, as
+// is any other value outside v.
 // Every value is found before anything is removed, so deleting several
 // entries of the same slice, or an entry and one of its children, is safe.
 func (v *Value) DeleteValues(targets ...*Value) error {
@@ -273,14 +274,17 @@ func (v *Value) DeleteSelections(selected ...[]Selection) error {
 	}
 
 	// The values to delete are the selections found in v, and the items of
-	// any selected slice that is not.
+	// any selected slice that is not. An empty slice that was read from a map
+	// or slice, rather than made along the way like a filter result, is a
+	// slice in the data outside v, which is an error like any other value
+	// outside v.
 	toDelete := make([]int, 0, len(candidates))
 	for i, s := range selections {
 		if len(d.ptrMatch[i]) > 0 || len(d.locMatch[i]) > 0 {
 			toDelete = append(toDelete, i)
 			continue
 		}
-		if !s.value.IsSlice() {
+		if !s.value.IsSlice() || (len(s.items) == 0 && len(s.reads) > 0) {
 			return ErrDeleteTargetNotFound{Value: s.value}
 		}
 		toDelete = append(toDelete, items[i]...)

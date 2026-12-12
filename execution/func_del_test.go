@@ -198,6 +198,11 @@ func TestFuncDel(t *testing.T) {
 		s:    `del(a...)`,
 		root: `{"a":[]}`,
 	}.run)
+	t.Run("filter with no matches", delJSONTest{
+		in:   `{"a":[1,2]}`,
+		s:    `del(a.filter($this > 5))`,
+		root: `{"a":[1,2]}`,
+	}.run)
 	t.Run("spread of a filter with no matches", delJSONTest{
 		in:   `{"a":[1,2]}`,
 		s:    `del(a.filter($this > 5)...)`,
@@ -436,6 +441,13 @@ func TestFuncDel_Errors(t *testing.T) {
 		var notFound model.ErrDeleteTargetNotFound
 		return errors.As(err, &notFound) && notFound.Value.Type() == model.TypeInt
 	}))
+	t.Run("empty list outside the value called on", run(
+		model.NewValue(orderedmap.NewMap().Set("a", orderedmap.NewMap().Set("x", int64(1))).Set("e", []any{})),
+		`a.del($root.e)`,
+		func(err error) bool {
+			return errors.As(err, &model.ErrDeleteTargetNotFound{})
+		},
+	))
 	t.Run("value outside the value called on", run(
 		model.NewValue(orderedmap.NewMap().Set("a", orderedmap.NewMap().Set("x", int64(1))).Set("n", int64(5))),
 		`a.del($root.n)`,
