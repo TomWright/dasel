@@ -332,11 +332,11 @@ func TestCommentLine(t *testing.T) {
 }
 
 func TestCommentLines(t *testing.T) {
-	got := parsing.CommentLines([]string{"a", "b\nc", "d\r\ne", "f\rg"})
-	if diff := cmp.Diff([]string{"a", "b", "c", "d", "e", "f", "g"}, got); diff != "" {
+	got := parsing.CommentLines([]string{"a", "b\nc", "d\r\ne", "f\rg", "  h \f\r  i "})
+	if diff := cmp.Diff([]string{"a", "b", "c", "d", "e", "f", "g", "  h", "  i"}, got); diff != "" {
 		t.Errorf("unexpected lines (-want +got):\n%s", diff)
 	}
-	if got := parsing.InlineCommentText("a\nb\r\nc"); got != "a b c" {
+	if got := parsing.InlineCommentText("a \nb\r\nc"); got != "a b c" {
 		t.Errorf("expected line breaks replaced with spaces, got %q", got)
 	}
 }

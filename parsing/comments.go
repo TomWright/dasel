@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -249,10 +250,16 @@ func hasLineBreak(s string) bool {
 	return strings.ContainsAny(s, "\r\n")
 }
 
+// splitLines splits a comment into its lines, without the white space at
+// their ends, which reading the comment back would trim.
 func splitLines(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
-	return strings.Split(s, "\n")
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRightFunc(l, unicode.IsSpace)
+	}
+	return lines
 }
 
 // SourcePos is a position in a document.
