@@ -216,4 +216,17 @@ func TestDeleteKeys(t *testing.T) {
 	if m.Len() != 2 {
 		t.Fatalf("expected deleting no keys to keep the map, got %d keys", m.Len())
 	}
+
+	t.Run("keys taken before", func(t *testing.T) {
+		m := orderedmap.NewMap().Set("a", 1).Set("b", 2).Set("c", 3)
+		keys := m.Keys()
+		m.DeleteKeys("a")
+
+		if len(keys) != 3 || keys[0] != "a" || keys[1] != "b" || keys[2] != "c" {
+			t.Fatalf("expected keys taken before to stay [a b c], got %v", keys)
+		}
+		if got := m.Keys(); len(got) != 2 || got[0] != "b" || got[1] != "c" {
+			t.Fatalf("expected keys [b c], got %v", got)
+		}
+	})
 }

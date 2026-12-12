@@ -265,6 +265,12 @@ func TestFuncDel(t *testing.T) {
 		s:    `$this.keep = users.filter(admin); $root.del($root.users.filter(admin))`,
 		root: `{"keep":[{"name":"a","admin":true}],"users":[{"name":"b","admin":false}]}`,
 	}.run)
+	t.Run("while ranging over the same map", delJSONTest{
+		in:   `{"a":1,"b":2,"c":3}`,
+		s:    `$root.mapValues($root.del($root.search($key == "a")))`,
+		out:  `{"a":{"b":2,"c":3},"b":{"b":2,"c":3},"c":{"b":2,"c":3}}`,
+		root: `{"b":2,"c":3}`,
+	}.run)
 	t.Run("native ordered map", testCase{
 		inFn: func() *model.Value {
 			return model.NewValue(orderedmap.NewMap().
