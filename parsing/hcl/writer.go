@@ -31,7 +31,8 @@ type hclWriter struct {
 // writes them, even when they aren't valid identifiers.
 func (j *hclWriter) Write(value *model.Value) ([]byte, error) {
 	w := &hclOutput{writer: j, comments: !j.options.Compact}
-	doc := value.DocumentComments()
+	// The document has no line of its own for an inline comment.
+	doc := parsing.InlineCommentBefore(value.DocumentComments())
 	if !w.comments {
 		doc = model.Comments{}
 	}

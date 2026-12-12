@@ -3,6 +3,10 @@ package cli_test
 import (
 	"testing"
 
+	_ "github.com/tomwright/dasel/v3/parsing/hcl"
+	_ "github.com/tomwright/dasel/v3/parsing/ini"
+	_ "github.com/tomwright/dasel/v3/parsing/kdl"
+	_ "github.com/tomwright/dasel/v3/parsing/toml"
 	_ "github.com/tomwright/dasel/v3/parsing/xml"
 )
 
@@ -132,4 +136,61 @@ age = 20
 </root>
 `),
 	}))
+
+	t.Run("assigning to one of a repeated HCL block keeps the others", runTest(testCase{
+		args: []string{"-i", "hcl", "--root", "x[0] = 1"},
+		in: []byte(`# first
+x {
+  a = 1
+}
+# second
+x {
+  a = 2
+}
+`),
+		stdout: []byte(`x = [
+  # first
+  1,
+  # second
+  {
+    a = 2
+  },
+]
+`),
+	}))
+
+	t.Run("assigning a block list into a flow list keeps valid YAML", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "os[1] = steps"},
+		in: []byte(`os: [a, b]
+steps:
+    # first
+    - uses: x
+      with:
+        v: 1
+        # end of with
+`),
+		stdout: []byte(`# first
+# end of with
+os: [a, [{uses: x, with: {v: 1}}]]
+steps:
+    # first
+    - uses: x
+      with:
+        v: 1
+        # end of with
+`),
+	}))
+
+	for _, tc := range []struct{ format, out string }{
+		{"toml", "# about\n\na = '1'\n"},
+		{"hcl", "# about\n\na = \"1\"\n"},
+		{"kdl", "// about\n\na \"1\"\n"},
+		{"xml", "<!-- about -->\n\n<a>1</a>\n"},
+	} {
+		t.Run("the comment after an INI DEFAULT header is kept in "+tc.format, runTest(testCase{
+			args:   []string{"-i", "ini", "-o", tc.format},
+			in:     []byte("[DEFAULT] ; about\na = 1\n"),
+			stdout: []byte(tc.out),
+		}))
+	}
 }

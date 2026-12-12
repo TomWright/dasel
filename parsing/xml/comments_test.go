@@ -363,6 +363,16 @@ func TestXmlComments_ListInlineComment(t *testing.T) {
 	}
 }
 
+func TestXmlComments_ListDocument(t *testing.T) {
+	// The comments of a document that is a list are written once, around
+	// the document, rather than also before the list's first item.
+	got := writeDoc(t, daselxml.XML, readDoc(t, yaml.YAML, "# about\n\n- a: 1\n- a: 2\n# end\n"), false)
+	exp := "<!-- about -->\n\n<root>\n  <a>1</a>\n</root>\n\n<root>\n  <a>2</a>\n</root>\n<!-- end -->\n"
+	if diff := cmp.Diff(exp, got); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
+	}
+}
+
 func TestXmlComments_CommentOnlyDocument(t *testing.T) {
 	assertXMLRoundTrip(t, "<!-- only -->\n", false)
 	assertXMLRoundTrip(t, "<!-- one -->\n<!-- two -->\n", false)

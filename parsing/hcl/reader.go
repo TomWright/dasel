@@ -21,6 +21,8 @@ func newHCLReader(options parsing.ReaderOptions) (parsing.Reader, error) {
 
 type hclReader struct {
 	alwaysReadLabelsToSlice bool
+	// blockLists holds the lists of repeated blocks made while reading.
+	blockLists []*model.Value
 }
 
 // Read reads a value from a byte slice.
@@ -43,13 +45,52 @@ func (r *hclReader) Read(data []byte) (*model.Value, error) {
 		return nil, fmt.Errorf("failed to assert file body type")
 	}
 
+	r.blockLists = nil
 	res, entries, err := r.decodeHCLBody(body)
 	if err != nil {
 		return nil, err
 	}
 	res.MarkAsDocument()
 	parsing.AttachSourceComments(entries, readComments(data), res, res, -1)
+	if err := r.unlinkBlocks(); err != nil {
+		return nil, err
+	}
 	return res, nil
+}
+
+// unlinkBlocks replaces each block in a list of repeated blocks with a copy
+// holding the same entries and comments. The first block of a type is read
+// into a map key, and moved into a list when the next block of that type is
+// read. It still points back at the map key, so assigning to it would replace
+// the whole list rather than the one block. It is moved rather than copied
+// while reading so that its comments, attached once the whole document is
+// read, go on the value in the list.
+func (r *hclReader) unlinkBlocks() error {
+	for _, list := range r.blockLists {
+		n, err := list.SliceLen()
+		if err != nil {
+			return err
+		}
+		for i := 0; i < n; i++ {
+			item, err := list.GetSliceIndex(i)
+			if err != nil {
+				return err
+			}
+			if !item.IsMap() {
+				continue
+			}
+			cp, err := item.Copy()
+			if err != nil {
+				return err
+			}
+			cp.SetComments(item.Comments())
+			if err := list.SetSliceIndex(i, cp); err != nil {
+				return err
+			}
+		}
+	}
+	r.blockLists = nil
+	return nil
 }
 
 func (r *hclReader) decodeHCLBody(body *hclsyntax.Body) (*model.Value, []parsing.SourceEntry, error) {
@@ -165,6 +206,7 @@ func (r *hclReader) decodeHCLBlock(block *hclsyntax.Block, res *model.Value) (*m
 			if err := v.SetMapKey(key, newKeyV); err != nil {
 				return nil, nil, err
 			}
+			r.blockLists = append(r.blockLists, newKeyV)
 		default:
 			return nil, nil, fmt.Errorf("unexpected type: %s", keyV.Type())
 		}

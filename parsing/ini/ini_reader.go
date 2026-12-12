@@ -36,6 +36,7 @@ func (j *iniReader) Read(data []byte) (*model.Value, error) {
 	children := childSections(f.Sections())
 	idx := &iniIndex{
 		sections: map[string][]*model.Value{},
+		top:      map[string]*model.Value{},
 		keys:     map[iniKey][]*model.Value{},
 	}
 
@@ -55,6 +56,7 @@ func (j *iniReader) Read(data []byte) (*model.Value, error) {
 		if err := res.SetMapKey(s.Name(), sectionValue); err != nil {
 			return nil, err
 		}
+		idx.top[s.Name()] = sectionValue
 	}
 
 	res.MarkAsDocument()
@@ -73,7 +75,10 @@ type iniKey struct {
 // A child section is read more than once, so a name can have several values.
 type iniIndex struct {
 	sections map[string][]*model.Value
-	keys     map[iniKey][]*model.Value
+	// top holds the value of each section at the top of the document, which
+	// keeps the comments of the section.
+	top  map[string]*model.Value
+	keys map[iniKey][]*model.Value
 }
 
 func (j *iniReader) readSection(s *ini.Section, children map[string][]*ini.Section, idx *iniIndex) (*model.Value, error) {
@@ -112,8 +117,7 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 	text := strings.TrimPrefix(string(data), "\ufeff")
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 
-	// attached records the first value of each name that comments were attached to.
-	sections := map[string]*model.Value{}
+	// keys records the first value of each key that comments were attached to.
 	keys := map[iniKey]*model.Value{}
 
 	for i := 0; i < len(lines); i++ {
@@ -135,11 +139,13 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 			if len(values) == 0 {
 				continue
 			}
-			v := values[0]
+			v := idx.top[section]
 			if section == ini.DefaultSection {
 				v = root
 			}
-			sections[section] = v
+			if v == nil {
+				v = values[0]
+			}
 			comments.Header(v, lineNo)
 			parsing.SetInlineComment(v, iniInlineComment(line[closeIdx+1:]))
 		default:
@@ -160,16 +166,10 @@ func readComments(data []byte, root *model.Value, idx *iniIndex) {
 	}
 	comments.End(root)
 
-	// Copy comments to the other values read from the same section or key.
-	for name, values := range idx.sections {
-		if src, ok := sections[name]; ok {
-			for _, v := range values {
-				if v != src {
-					v.SetComments(src.Comments())
-				}
-			}
-		}
-	}
+	// Copy comments to the other values read from the same key. The comments
+	// of a section are kept only by the section itself, not by its copy
+	// within its parent section, as the copy is written as a section of its
+	// own, and the comments would be read back twice.
 	for ik, values := range idx.keys {
 		if src, ok := keys[ik]; ok {
 			for _, v := range values[1:] {

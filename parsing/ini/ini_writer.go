@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -84,6 +83,10 @@ func (s *iniSections) section(name string, value *model.Value) (*iniSection, err
 		return nil, fmt.Errorf("failed to create section %s: %w", name, errors.New("empty section name"))
 	}
 	if sec, ok := s.byName[name]; ok {
+		// The section keeps the comments of the first of them that has any.
+		if sec.value.Comments().IsEmpty() {
+			sec.value = value
+		}
 		return sec, nil
 	}
 	sec := &iniSection{name: name, value: value, index: map[string]int{}}
@@ -199,7 +202,7 @@ func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error
 		}
 		// go-ini reads a section name up to the last ] on its line.
 		if strings.Contains(c.Inline, "]") {
-			c = inlineCommentBefore(c)
+			c = parsing.InlineCommentBefore(c)
 		}
 		w.commentLines(c.Before)
 		w.line(withInlineComment("["+sec.name+"]", c.Inline))
@@ -226,7 +229,7 @@ func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error
 		}
 		quoted := iniQuoteValue(strVal)
 		if kc.Inline != "" && !inlineCommentFits(quoted, kc.Inline) {
-			kc = inlineCommentBefore(kc)
+			kc = parsing.InlineCommentBefore(kc)
 		}
 		w.commentLines(kc.Before)
 		w.line(withInlineComment(name+" = "+quoted, kc.Inline))
@@ -241,15 +244,6 @@ func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error
 		w.pendingBlank = true
 	}
 	return nil
-}
-
-// inlineCommentBefore returns the comments with the inline comment moved to
-// the end of the comments before the value, for when it can't be written on
-// the value's line.
-func inlineCommentBefore(c model.Comments) model.Comments {
-	c.Before = append(slices.Clone(c.Before), c.Inline)
-	c.Inline = ""
-	return c
 }
 
 // inlineCommentFits returns true if the inline comment can be written after
@@ -313,6 +307,13 @@ func iniQuoteValue(val string) string {
 		return "`" + val + "`"
 	case len(strings.TrimSpace(val)) != len(val):
 		// The reader can't remove the quotes around a value with a quote in it.
+		if strings.Contains(val, `"`) {
+			return "`" + val + "`"
+		}
+		return `"` + val + `"`
+	case strings.HasSuffix(val, `\`):
+		// The reader would read the value as going on to the next line, and
+		// drop the backslash, but not from a quoted value.
 		if strings.Contains(val, `"`) {
 			return "`" + val + "`"
 		}

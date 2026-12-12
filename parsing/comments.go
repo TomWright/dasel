@@ -60,7 +60,9 @@ func (c *CommentCollector) CommentLines(text string, start, end int) {
 // Value attaches the comments recorded since the last value to v, which is on
 // lines start to end, or to the value before it.
 func (c *CommentCollector) Value(v *model.Value, start, end int) {
-	c.attach(v, start)
+	// A value after a header is inside it, so the comments between them
+	// come before the value.
+	c.attach(v, start, c.last)
 	c.last = v
 	c.header = nil
 	c.lastLine = end
@@ -72,7 +74,7 @@ func (c *CommentCollector) Value(v *model.Value, start, end int) {
 // value inside it. The document itself can be given as the header of the
 // values at its top, which is never treated as empty.
 func (c *CommentCollector) Header(v *model.Value, line int) {
-	c.attach(v, line)
+	c.attach(v, line, c.previous())
 	c.last = nil
 	c.header = nil
 	if v != c.doc {
@@ -90,10 +92,12 @@ func (c *CommentCollector) previous() *model.Value {
 	return c.header
 }
 
-func (c *CommentCollector) attach(v *model.Value, start int) {
+// attach attaches the comments recorded since prev, the value before v, to
+// prev or v.
+func (c *CommentCollector) attach(v *model.Value, start int, prev *model.Value) {
 	groups := c.groups
 	c.groups = nil
-	if prev := c.previous(); len(groups) > 0 && prev != nil && groups[0].start == c.lastLine+1 && groups[0].end < start-1 {
+	if len(groups) > 0 && prev != nil && groups[0].start == c.lastLine+1 && groups[0].end < start-1 {
 		AddCommentsAfter(prev, groups[0].lines)
 		groups = groups[1:]
 	}
@@ -347,6 +351,18 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 		handle(own[ci], nil)
 	}
 	collector.End(container)
+}
+
+// InlineCommentBefore returns the comments with the inline comment, if any,
+// moved to the end of the comments before, for a value written where an
+// inline comment can't go, such as a document with no line of its own.
+func InlineCommentBefore(c model.Comments) model.Comments {
+	if c.Inline == "" {
+		return c
+	}
+	c.Before = append(slices.Clone(c.Before), c.Inline)
+	c.Inline = ""
+	return c
 }
 
 // BlockCommentLines returns the lines of a /* */ comment without its markers

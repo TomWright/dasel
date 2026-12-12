@@ -211,7 +211,6 @@ b: 2
 b: 1
 `,
 		out: `image: nginx
-
 # trailing note
 ---
 # indented head
@@ -255,7 +254,6 @@ null
 b: 2 # b inline
 `,
 		out: `a: 1
-
 # a foot
 ---
 # only comment
@@ -276,7 +274,6 @@ b: 2 # b inline
 		out: `a:
     x: 1
     # x foot
-
 # a foot
 ---
 # c2
@@ -549,6 +546,165 @@ b: 1
       # after name
 
       x: 1
+`,
+	}.run)
+}
+
+func TestYamlComments_DocumentEnd(t *testing.T) {
+	t.Run("a comment directly after the last line stays there", rwTestCase{
+		in: `metadata:
+    - name: web
+# after web
+
+---
+b: 1
+`,
+		out: `metadata:
+    - name: web
+# after web
+---
+b: 1
+`,
+	}.run)
+	t.Run("a comment less indented than the one after it", rwTestCase{
+		in: `a:
+    b: 1
+# after a
+    # after b
+---
+c: 1
+`,
+		out: `a:
+    b: 1
+    # after b
+# after a
+---
+c: 1
+`,
+	}.run)
+	t.Run("comments that start with #", rwTestCase{
+		in: `a: 1
+## heading
+---
+b: 1
+`,
+	}.run)
+	t.Run("an empty comment", rwTestCase{
+		in: `- c
+#
+`,
+	}.run)
+	t.Run("the same comment after the last entry and after the document", rwTestCase{
+		in: `- a
+#
+
+#
+`,
+	}.run)
+	t.Run("the same comment at the start of a document twice", rwTestCase{
+		in: `a: 1
+---
+# x
+# y
+
+# x
+b: 1
+`,
+	}.run)
+	t.Run("the same comment within two list items", rwTestCase{
+		in: `- list: x
+  value: 1
+  # c
+- version: 2
+  # c
+
+  server: 3
+`,
+	}.run)
+	t.Run("a quoted value going on over a line starting with #", rwTestCase{
+		in: `a: "foo
+    # not a comment"
+# a comment
+---
+b: 1
+`,
+		out: `a: "foo # not a comment"
+# a comment
+---
+b: 1
+`,
+	}.run)
+	t.Run("the same comment twice", rwTestCase{
+		in: `a: 1
+# x
+# x
+
+# x
+---
+b: 1
+`,
+	}.run)
+	t.Run("a comment after a literal block scalar document", rwTestCase{
+		in: `a: 1
+--- |
+    literal # not a comment
+# a comment
+`,
+		out: `a: 1
+---
+|
+    literal # not a comment
+
+# a comment
+`,
+	}.run)
+	t.Run("a kept block scalar followed by comments keeps its line breaks", rwTestCase{
+		in: `a: |+
+    text
+
+# foot
+`,
+		out: `a: "text\n\n"
+
+# foot
+`,
+	}.run)
+}
+
+func TestYamlComments_EmptyAnchoredValues(t *testing.T) {
+	t.Run("an anchor or tag with no value keeps its line comment", rwTestCase{
+		in: `a: &x # anchored
+b: !!null # tagged
+c: *x
+`,
+		out: `a: null # anchored
+b: null # tagged
+c: null
+`,
+	}.run)
+}
+
+func TestYamlComments_FlowStyle(t *testing.T) {
+	t.Run("comments within a flow style list go before it", rwTestCase{
+		in: `a: [
+    1, # one
+    2
+] # after
+`,
+		out: `# one
+a: [1, 2] # after
+`,
+	}.run)
+	t.Run("a comment at the end of a nested flow style map", rwTestCase{
+		in: `a:
+    b:
+        c: [{k: v, # kc
+          }, {x: y}]
+`,
+		out: `a:
+    b:
+        # kc
+        c: [{k: v}, {x: y}]
 `,
 	}.run)
 }

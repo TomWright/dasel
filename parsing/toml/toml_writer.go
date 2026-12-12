@@ -44,6 +44,10 @@ func (j *tomlWriter) Write(value *model.Value) ([]byte, error) {
 	if !e.comments {
 		c = model.Comments{}
 	}
+	if value.IsMap() {
+		// The document has no line of its own for an inline comment.
+		c = parsing.InlineCommentBefore(c)
+	}
 	if len(c.Before) > 0 {
 		e.commentLines(c.Before)
 		e.pendingBlank = true
@@ -54,8 +58,10 @@ func (j *tomlWriter) Write(value *model.Value) ([]byte, error) {
 			return nil, err
 		}
 	} else {
-		// handle scalars, slices, etc.
-		v, err := e.inlineValue(value, 0)
+		// handle scalars, slices, etc. TOML has no way to write these at the
+		// top level, so they are written on one line without the comments
+		// within them, as a line of their own isn't read back as part of them.
+		v, err := (&tomlEncoder{compact: e.compact, indent: e.indent}).inlineValue(value, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -148,14 +154,23 @@ func (e *tomlEncoder) isArrayOfTables(v *model.Value) bool {
 	if err != nil || l == 0 {
 		return false
 	}
-	allMaps := true
+	return isTableList(v)
+}
+
+// isTableList returns true if a slice holds tables, where a null item is
+// written as an empty table.
+func isTableList(v *model.Value) bool {
+	tables, others := 0, 0
 	_ = v.RangeSlice(func(_ int, item *model.Value) error {
-		if !item.IsMap() {
-			allMaps = false
+		switch {
+		case item.IsMap():
+			tables++
+		case !item.IsNull():
+			others++
 		}
 		return nil
 	})
-	return allMaps
+	return tables > 0 && others == 0
 }
 
 // writeTableBody writes the key/values of a table, followed by the comments
@@ -256,15 +271,25 @@ func (e *tomlEncoder) writeArrayOfTables(path []string, s *model.Value) error {
 	return s.RangeSlice(func(i int, item *model.Value) error {
 		c := e.entryComments(item)
 		if i == 0 {
-			c.Before = append(slices.Clone(sc.Before), c.Before...)
-			if c.Inline == "" {
+			before := slices.Clone(sc.Before)
+			switch {
+			case c.Inline == "":
 				c.Inline = sc.Inline
+			case sc.Inline != "":
+				// The first table has an inline comment of its own, so the
+				// array's goes on the line before it.
+				before = append(before, sc.Inline)
 			}
+			c.Before = append(before, c.Before...)
 		}
 		if i == l-1 {
 			c.After = append(slices.Clone(c.After), sc.After...)
 		}
 		e.header("[["+h+"]]", c)
+		if item.IsNull() {
+			e.after(c.After)
+			return nil
+		}
 		return e.writeTableBody(path, item, c.After)
 	})
 }
@@ -303,8 +328,13 @@ func (e *tomlEncoder) inlineValue(v *model.Value, depth int) (string, error) {
 		items := make([]string, 0)
 		itemComments := make([]model.Comments, 0)
 		multiline := false
+		tables := isTableList(v)
 		if err := v.RangeSlice(func(_ int, item *model.Value) error {
-			val, err := e.inlineValue(item, depth+1)
+			val := "{}"
+			var err error
+			if !tables || !item.IsNull() {
+				val, err = e.inlineValue(item, depth+1)
+			}
 			if err != nil {
 				return err
 			}

@@ -50,15 +50,8 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 	// breaks, so it is given the document with \n line breaks, which YAML
 	// reads the same way.
 	d := yaml.NewDecoder(strings.NewReader(strings.Join(src, "\n")))
-	res := make([]*yamlValue, 0)
 	docs := make([]*yaml.Node, 0)
 	for {
-		expansionBudget := j.maxExpansionBudget
-		unmarshalled := &yamlValue{
-			expansionDepth:    0,
-			maxExpansionDepth: j.maxExpansionDepth,
-			expansionBudget:   &expansionBudget,
-		}
 		var doc yaml.Node
 		if err := d.Decode(&doc); err != nil {
 			if err == io.EOF {
@@ -66,7 +59,18 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 			}
 			return nil, err
 		}
-		root := &doc
+		docs = append(docs, &doc)
+	}
+	bounds := documentBounds(docs, src)
+	res := make([]*yamlValue, 0, len(docs))
+	for i, doc := range docs {
+		expansionBudget := j.maxExpansionBudget
+		unmarshalled := &yamlValue{
+			expansionDepth:    0,
+			maxExpansionDepth: j.maxExpansionDepth,
+			expansionBudget:   &expansionBudget,
+		}
+		root := doc
 		if doc.Kind == yaml.DocumentNode {
 			if len(doc.Content) == 0 {
 				root = nil
@@ -79,6 +83,8 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 		} else {
 			moveAnchorLineComments(root, src)
 			moveListItemFootComments(root, src)
+			moveEmptyNodeLineComments(root, src)
+			moveDirectDocumentFootComments(doc, root, src, bounds[i], len(docs) > 1)
 			if rest := liftFootComments(root, src); len(rest) > 0 {
 				root.FootComment = joinFootLines(root.FootComment, rest)
 			}
@@ -86,10 +92,8 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 				return nil, err
 			}
 		}
-		docs = append(docs, &doc)
 		res = append(res, unmarshalled)
 	}
-	bounds := documentBounds(docs, src)
 	for i, yv := range res {
 		yv.value.SetComments(documentComments(docs[i], bounds[i], len(docs) > 1, yv.value, src))
 		yv.value.MarkAsDocument()
@@ -558,10 +562,25 @@ func documentComments(doc *yaml.Node, bounds lineRange, multi bool, v *model.Val
 // a document, on lines start to end of the source, that go-yaml did not give
 // to the nodes at the start and end of the document.
 func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]string, []string) {
-	root := doc.Content[0]
-	lines := src[min(max(start, 1), len(src))-1 : min(end, len(src))]
+	leading, trailing := documentSourceCommentLines(doc, src, start, end)
+	texts := func(lines []footLine) []string {
+		res := make([]string, len(lines))
+		for i, l := range lines {
+			res[i] = l.text
+		}
+		return res
+	}
+	return texts(leading), texts(trailing)
+}
 
-	leading := make([]string, 0)
+// documentSourceCommentLines returns the comments documentSourceComments
+// does, with the lines they are on.
+func documentSourceCommentLines(doc *yaml.Node, src []string, start, end int) ([]footLine, []footLine) {
+	root := doc.Content[0]
+	offset := min(max(start, 1), len(src))
+	lines := src[offset-1 : min(end, len(src))]
+
+	leading := make([]footLine, 0)
 	first := 0
 	for ; first < len(lines); first++ {
 		line := strings.TrimSpace(lines[first])
@@ -571,10 +590,10 @@ func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]str
 		if !strings.HasPrefix(line, "#") {
 			break
 		}
-		leading = append(leading, commentLine(line))
+		leading = append(leading, footLine{text: commentLine(line), line: offset + first})
 	}
 
-	trailing := make([]string, 0)
+	trailing := make([]footLine, 0)
 	last := lastNode(root)
 	// The lines at the end of a block scalar can start with #, so after one
 	// only lines that are less indented than its content are comments.
@@ -583,7 +602,9 @@ func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]str
 	if blockScalar {
 		contentIndent = blockScalarIndent(last, src)
 	}
-	for l := len(lines) - 1; l >= first; l-- {
+	// A quoted scalar can go on over lines that start with #.
+	contentEnd := quotedScalarEnd(last, src)
+	for l := len(lines) - 1; l >= first && offset+l > contentEnd; l-- {
 		line := strings.TrimSpace(lines[l])
 		if line == "" || isDocumentMarker(line) {
 			continue
@@ -591,10 +612,10 @@ func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]str
 		if !strings.HasPrefix(line, "#") {
 			break
 		}
-		if blockScalar && (root == last || indentOf(lines[l]) >= contentIndent) {
+		if blockScalar && indentOf(lines[l]) >= contentIndent {
 			break
 		}
-		trailing = append(trailing, commentLine(line))
+		trailing = append(trailing, footLine{text: commentLine(line), line: offset + l})
 	}
 	slices.Reverse(trailing)
 
@@ -622,18 +643,23 @@ func documentSourceComments(doc *yaml.Node, src []string, start, end int) ([]str
 			}
 		}
 	}
-	unattached := func(lines []string, attached map[string]int) []string {
-		res := make([]string, 0, len(lines))
+	unattached := func(lines []footLine, attached map[string]int) []footLine {
+		res := make([]footLine, 0, len(lines))
 		for _, l := range lines {
-			if attached[l] > 0 {
-				attached[l]--
+			if attached[l.text] > 0 {
+				attached[l.text]--
 				continue
 			}
 			res = append(res, l)
 		}
 		return res
 	}
-	return unattached(leading, headAttached), unattached(trailing, footAttached)
+	// The comments go-yaml attached are the ones nearest the content: the
+	// last of those at the start, and the first of those at the end.
+	slices.Reverse(leading)
+	leading = unattached(leading, headAttached)
+	slices.Reverse(leading)
+	return leading, unattached(trailing, footAttached)
 }
 
 // indentOf returns the number of spaces and tabs a line starts with.
@@ -709,6 +735,17 @@ func moveListItemFootComments(n *yaml.Node, src []string) {
 		if len(foot) == 0 || !containsRun(commentsBeforeLine(src, item.Line), foot) {
 			continue
 		}
+		// Comments found after the key, within the item, are where go-yaml
+		// put them, and only share their text with those before the item.
+		end := len(src)
+		if len(item.Content) > 2 {
+			end = item.Content[2].Line - 1
+		} else if i+1 < len(n.Content) {
+			end = n.Content[i+1].Line - 1
+		}
+		if containsRun(sourceComments(src, key.Line+1, end), foot) {
+			continue
+		}
 		prev := n.Content[i-1]
 		if prev.FootComment != "" {
 			prev.FootComment += "\n"
@@ -747,6 +784,10 @@ type footLine struct {
 	text   string
 	line   int
 	column int
+	// next is the column of the next line holding a value, or 0 if the
+	// document ends first. A comment can't go after an entry less indented
+	// than that line, as the value on it would then come before the comment.
+	next int
 }
 
 // liftFootComments moves each comment after an entry of a block map, or an
@@ -792,7 +833,7 @@ func splitFootLines(owner, val *yaml.Node, column int, src []string) []footLine 
 	up := make([]footLine, 0)
 	keep := make([]footLine, 0, len(lines))
 	for _, l := range lines {
-		if l.column >= column {
+		if l.column >= column || l.next >= column {
 			keep = append(keep, l)
 		} else {
 			up = append(up, l)
@@ -836,7 +877,24 @@ func locateFootLines(comment string, val *yaml.Node, src []string) ([]footLine, 
 			res = append(res, footLine{text: line, line: l, column: indentOf(src[l-1]) + 1})
 		}
 	}
-	return res, len(res) == len(texts)
+	if len(res) != len(texts) {
+		return nil, false
+	}
+	next := 0
+	for ; l <= len(src); l++ {
+		line := strings.TrimSpace(src[l-1])
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !isDocumentMarker(line) {
+			next = indentOf(src[l-1]) + 1
+		}
+		break
+	}
+	for i := range res {
+		res[i].next = next
+	}
+	return res, true
 }
 
 // joinFootLines adds lines to the comment after a node.
@@ -848,6 +906,207 @@ func joinFootLines(comment string, lines []footLine) string {
 		comment += l.text
 	}
 	return comment
+}
+
+// moveDirectDocumentFootComments moves the comments directly after the last
+// line of a document, with no blank line between, to the last entry in it.
+// go-yaml gives them to the last entry, unless a --- marker follows them,
+// when it gives them to the document, or loses them. liftFootComments then
+// moves them to the entry at their indentation.
+func moveDirectDocumentFootComments(doc, root *yaml.Node, src []string, bounds lineRange, multi bool) {
+	if doc.Kind != yaml.DocumentNode {
+		return
+	}
+	var owner *yaml.Node
+	for n := root; n != nil; {
+		switch {
+		case n.Style&yaml.FlowStyle != 0:
+			n = nil
+		case n.Kind == yaml.MappingNode && len(n.Content) >= 2:
+			owner = n.Content[len(n.Content)-2]
+			n = n.Content[len(n.Content)-1]
+		case n.Kind == yaml.SequenceNode && len(n.Content) > 0:
+			owner = n.Content[len(n.Content)-1]
+			n = owner
+		default:
+			n = nil
+		}
+	}
+	if owner == nil {
+		return
+	}
+	direct := directCommentsAfter(root, src, min(bounds.end, len(src)))
+	if len(direct) == 0 {
+		return
+	}
+
+	// go-yaml can give the first of them to an entry and leave the rest at
+	// the document level. Which ones were left is found from the source, as
+	// comments can share their text.
+	_, docLines := documentSourceCommentLines(doc, src, bounds.start, bounds.end)
+	left := map[int]bool{}
+	for _, l := range docLines {
+		left[l.line] = true
+	}
+	moved := make([]string, 0, len(direct))
+	for _, l := range direct {
+		if left[l.line] {
+			moved = append(moved, l.text)
+		}
+	}
+	if !multi {
+		// A single document keeps the comments go-yaml gave it, and those
+		// moved are the first of them. A multi document file reads them from
+		// the source instead, as go-yaml can give them to the wrong document.
+		lines := strings.Split(doc.FootComment, "\n")
+		n := 0
+		for n < len(moved) && n < len(lines) && commentLine(strings.TrimSpace(lines[n])) == commentLine(moved[n]) {
+			n++
+		}
+		moved = moved[:n]
+		doc.FootComment = strings.TrimLeft(strings.Join(lines[n:], "\n"), "\n")
+	}
+	if len(moved) == 0 {
+		return
+	}
+	if owner.FootComment != "" {
+		owner.FootComment += "\n"
+	}
+	owner.FootComment += strings.Join(moved, "\n")
+}
+
+// directCommentsAfter returns the comment lines that directly follow the
+// last line of a node, up to line end.
+func directCommentsAfter(root *yaml.Node, src []string, end int) []footLine {
+	l := 0
+	walkNodes(root, func(n *yaml.Node) { l = max(l, n.Line) })
+	last := lastNode(root)
+	// A quoted scalar can go on over lines that start with #.
+	l = max(l, quotedScalarEnd(last, src)) + 1
+	if last.Kind == yaml.ScalarNode && last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		// Skip the content of a block scalar, which can hold lines that
+		// start with #.
+		indent := blockScalarIndent(last, src)
+		for ; l <= end; l++ {
+			line := src[l-1]
+			if startsDocument(line) || (strings.TrimSpace(line) != "" && indentOf(line) < indent) {
+				break
+			}
+		}
+		if l > end || strings.TrimSpace(src[l-2]) == "" {
+			return nil
+		}
+	}
+	res := make([]footLine, 0)
+	for ; l >= 1 && l <= end; l++ {
+		line := strings.TrimSpace(src[l-1])
+		if !strings.HasPrefix(line, "#") {
+			break
+		}
+		res = append(res, footLine{text: line, line: l})
+	}
+	return res
+}
+
+// quotedScalarEnd returns the line a scalar ends on, which for a quoted
+// scalar can be after the line it starts on.
+func quotedScalarEnd(n *yaml.Node, src []string) int {
+	if n.Kind != yaml.ScalarNode || n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 || n.Line < 1 || n.Line > len(src) {
+		return n.Line
+	}
+	quote := '\''
+	if n.Style&yaml.DoubleQuotedStyle != 0 {
+		quote = '"'
+	}
+	// go-yaml counts columns in characters. The scalar's column can be that
+	// of a tag or anchor before the opening quote.
+	line := []rune(src[n.Line-1])
+	start := min(max(n.Column-1, 0), len(line))
+	open := slices.Index(line[start:], quote)
+	if open < 0 {
+		return n.Line
+	}
+	pos := start + open + 1
+	for l := n.Line; l <= len(src); l++ {
+		if l != n.Line {
+			line, pos = []rune(src[l-1]), 0
+		}
+		for ; pos < len(line); pos++ {
+			switch {
+			case quote == '"' && line[pos] == '\\':
+				pos++
+			case line[pos] == quote && quote == '\'' && pos+1 < len(line) && line[pos+1] == '\'':
+				pos++
+			case line[pos] == quote:
+				return l
+			}
+		}
+	}
+	return n.Line
+}
+
+// startsDocument returns true if a line starts a document.
+func startsDocument(line string) bool {
+	for _, marker := range []string{"---", "..."} {
+		if line == marker || strings.HasPrefix(line, marker+" ") || strings.HasPrefix(line, marker+"\t") {
+			return true
+		}
+	}
+	return false
+}
+
+// moveEmptyNodeLineComments moves the comment at the end of the line of a
+// value that is only an anchor or tag, such as `a: &x # note`, back to that
+// value. go-yaml gives it to the node after it, or to the map or sequence
+// holding the value if nothing comes after it.
+func moveEmptyNodeLineComments(root *yaml.Node, src []string) {
+	nodes := make([]*yaml.Node, 0)
+	walkNodes(root, func(n *yaml.Node) { nodes = append(nodes, n) })
+	for i, n := range nodes {
+		if n.Kind != yaml.ScalarNode || n.Value != "" || n.Style&^yaml.TaggedStyle != 0 || n.LineComment != "" ||
+			n.Line < 1 || n.Line > len(src) || n.Column < 1 || n.Column > len(src[n.Line-1]) {
+			continue
+		}
+		rest := src[n.Line-1][n.Column-1:]
+		if !strings.HasPrefix(rest, "&") && !strings.HasPrefix(rest, "!") {
+			continue
+		}
+		_, comment, ok := strings.Cut(rest, " #")
+		if !ok {
+			continue
+		}
+		comment = "#" + comment
+		var holder *yaml.Node
+		// The node after it, if its own line doesn't end with the comment.
+		for _, m := range nodes[i+1:] {
+			if m.LineComment == "" {
+				continue
+			}
+			if strings.TrimSpace(m.LineComment) == strings.TrimSpace(comment) && m.Line != n.Line &&
+				(m.Line < 1 || m.Line > len(src) || !strings.HasSuffix(strings.TrimSpace(src[m.Line-1]), strings.TrimSpace(comment))) {
+				holder = m
+			}
+			break
+		}
+		// Otherwise a map or sequence holding it, if the comment isn't on the
+		// line that map or sequence starts on, other than the value's line.
+		if holder == nil {
+			for j := i - 1; j >= 0; j-- {
+				m := nodes[j]
+				if (m.Kind == yaml.MappingNode || m.Kind == yaml.SequenceNode) &&
+					strings.TrimSpace(m.LineComment) == strings.TrimSpace(comment) &&
+					(m.Line == n.Line || m.Line < 1 || m.Line > len(src) ||
+						!strings.HasSuffix(strings.TrimSpace(src[m.Line-1]), strings.TrimSpace(comment))) {
+					holder = m
+					break
+				}
+			}
+		}
+		if holder != nil {
+			n.LineComment = holder.LineComment
+			holder.LineComment = ""
+		}
+	}
 }
 
 // moveAnchorLineComments moves the comment at the end of the line of an anchor

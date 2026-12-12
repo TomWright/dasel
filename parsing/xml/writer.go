@@ -96,7 +96,8 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert to element: %w", err)
 	}
-	doc := value.DocumentComments()
+	// The document has no line of its own for an inline comment.
+	doc := parsing.InlineCommentBefore(value.DocumentComments())
 	trailing := doc.After
 	if len(element.Children) > 0 {
 		element.Children[0].first = true
@@ -238,7 +239,8 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		// The slice's own comments go before its first element and after its
 		// last. Its inline comment is the first element's, unless that has
 		// one of its own, in which case it goes before the first element.
-		if c := el.Comments; len(el.Children) > 0 && !c.IsEmpty() {
+		// A document's comments are written around it by Write instead.
+		if c := el.Comments; len(el.Children) > 0 && !c.IsEmpty() && !value.IsDocument() {
 			first, last := el.Children[0], el.Children[len(el.Children)-1]
 			before := slices.Clone(c.Before)
 			if first.Comments.Inline == "" {

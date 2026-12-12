@@ -86,6 +86,8 @@ func (c *nodeConverter) document(value *model.Value) (*internal.Document, error)
 	if err != nil {
 		return nil, err
 	}
+	// The document has no line of its own for an inline comment.
+	dc = parsing.InlineCommentBefore(dc)
 	return &internal.Document{
 		Nodes:          nodes,
 		CommentsBefore: dc.Before,

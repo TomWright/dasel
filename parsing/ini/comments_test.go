@@ -124,6 +124,18 @@ y = 1
 				"ml = \"\"\"l1\nl2\"\"\" ; ml\n" +
 				"sp = \" padded \" ; sp\n",
 		},
+		{
+			name: "a comment after a section header, followed by a blank line",
+			in: `[s]
+; about a
+
+a = 1
+`,
+			out: `[s]
+; about a
+a = 1
+`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -204,6 +216,8 @@ func TestIniWriter_MatchesGoIni(t *testing.T) {
 			{"tq", `"""x`},
 			{"inner", ` a" `},
 			{"spaced", ` a `},
+			{"bs", `ends\`},
+			{"bsq", `q"ends\`},
 		} {
 			if err := v.SetMapKey(kv.k, model.NewStringValue(kv.v)); err != nil {
 				t.Fatal(err)
@@ -213,9 +227,39 @@ func TestIniWriter_MatchesGoIni(t *testing.T) {
 			"sq     = `'wrapped'`\n" +
 			"tq     = `\"\"\"x`\n" +
 			"inner  = ` a\" `\n" +
-			"spaced = \" a \"\n"
+			"spaced = \" a \"\n" +
+			"bs     = \"ends\\\"\n" +
+			"bsq    = `q\"ends\\`\n"
 		if diff := cmp.Diff(exp, writeINI(t, v)); diff != "" {
 			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a value ending in a backslash reads back the same", func(t *testing.T) {
+		// Unquoted, the backslash would carry the value on to the next line.
+		r, err := ini.INI.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := model.NewMapValue()
+		if err := v.SetMapKey("a", model.NewStringValue(`ends\`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := v.SetMapKey("b", model.NewStringValue("next")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.Read([]byte(writeINI(t, v)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, exp := range map[string]string{"a": `ends\`, "b": "next"} {
+			gotV, err := got.GetMapKey(k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s, _ := gotV.StringValue(); s != exp {
+				t.Errorf("expected %s to be %q, got %q", k, exp, s)
+			}
 		}
 	})
 
@@ -271,4 +315,39 @@ z = 3
 			t.Errorf("unexpected error: %v", err)
 		}
 	})
+}
+
+func TestIniComments_ChildSections(t *testing.T) {
+	// A child section is also read within its parent, and written there as a
+	// section of its own. Its comments stay with the section itself, so they
+	// aren't repeated each time the document is read and written.
+	in := `[parent]
+; about parent
+x = 1
+
+; above child
+[parent.child] ; child inline
+; about k
+k = v
+`
+	exp := `[parent]
+; about parent
+x = 1
+
+[parent parent.child]
+; about k
+k = v
+
+; above child
+[parent.child] ; child inline
+; about k
+k = v
+`
+	got := writeINI(t, readINI(t, in))
+	if diff := cmp.Diff(exp, got); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
+	}
+	if again := writeINI(t, readINI(t, got)); again != got {
+		t.Errorf("output changed when read back (-first +second):\n%s", cmp.Diff(got, again))
+	}
 }

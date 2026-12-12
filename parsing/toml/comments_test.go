@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
+	"github.com/tomwright/dasel/v3/parsing/hcl"
 	"github.com/tomwright/dasel/v3/parsing/toml"
 	"github.com/tomwright/dasel/v3/parsing/yaml"
 )
@@ -357,4 +358,101 @@ y = 1
 			}
 		})
 	}
+}
+
+func TestTomlComments_Headers(t *testing.T) {
+	t.Run("a comment after a table header, followed by a blank line, comes before the first key", tomlCommentCase{
+		in: `[t]
+# about a
+
+a = 1
+`,
+		out: `[t]
+# about a
+a = 1
+`,
+	}.run)
+	t.Run("a comment after an empty table stays after it", tomlCommentCase{
+		in: `[t]
+# after t
+
+[u]
+b = 2
+`,
+	}.run)
+	t.Run("an array of tables keeps its inline comment when the first table has one", func(t *testing.T) {
+		got := convert(t, hcl.HCL, toml.TOML, `a = [ # list inline
+  { # first inline
+    n = 1
+  },
+  {
+    n = 2
+  },
+]
+`)
+		exp := `# list inline
+[[a]] # first inline
+n = 1
+
+[[a]]
+n = 2
+`
+		if diff := cmp.Diff(exp, got); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestTomlWriter_NonTableValues(t *testing.T) {
+	write := func(t *testing.T, in string, compact bool) string {
+		t.Helper()
+		r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := parsing.DefaultWriterOptions()
+		opts.Compact = compact
+		w, err := toml.TOML.NewWriter(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := r.Read([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := w.Write(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	tables := `d:
+  - a: 1 # one
+  - null
+  - c: 3
+`
+	t.Run("a null among tables is an empty table", func(t *testing.T) {
+		exp := `[[d]]
+a = 1 # one
+
+[[d]]
+[[d]]
+c = 3
+`
+		if diff := cmp.Diff(exp, write(t, tables, false)); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("a null among inline tables is an empty table", func(t *testing.T) {
+		exp := "d = [{a = 1}, {}, {c = 3}]\n"
+		if diff := cmp.Diff(exp, write(t, tables, true)); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
+	t.Run("a list at the top level is written on one line", func(t *testing.T) {
+		exp := "['x', 'y']\n"
+		if diff := cmp.Diff(exp, write(t, "- x # c\n- y\n", false)); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
 }
