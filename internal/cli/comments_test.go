@@ -83,6 +83,18 @@ other: 2 # other inline
 `),
 	}))
 
+	t.Run("assigning to a value with no comments leaves out those of the assigned value", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "a = b"},
+		in: []byte(`# about b
+b: 1 # b inline
+a: 2
+`),
+		stdout: []byte(`# about b
+b: 1 # b inline
+a: 1
+`),
+	}))
+
 	t.Run("selecting a value doesn't write the comments around it", runTest(testCase{
 		args: []string{"-i", "yaml", "users[1]"},
 		in:   []byte(commentedUsers),
