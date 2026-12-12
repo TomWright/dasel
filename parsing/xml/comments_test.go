@@ -296,6 +296,16 @@ func TestXmlComments_ProcessingInstructions(t *testing.T) {
 		root := readDoc(t, daselxml.XML, "<r>\n  <?pi x?>\n  <!-- c -->\n  <a>t</a>\n</r>\n")
 		assertOrderedContains(t, writeDoc(t, daselxml.XML, root, false), []string{"<?pi x?>", "<!-- c -->", "<a>t</a>"})
 	})
+
+	// An XML declaration can only start a document, so one within it, which
+	// Go's decoder reads, is left out rather than failing to write.
+	t.Run("an xml declaration within an element", func(t *testing.T) {
+		root := readDoc(t, daselxml.XML, "<r a=\"1\">\n<?xml version=\"1.0\"?>\n  <p/>\n  <?xml version=\"1.0\"?>\n  <q><x>1</x></q>\n</r>\n")
+		got := writeDoc(t, daselxml.XML, root, false)
+		if diff := cmp.Diff("<r a=\"1\">\n  <p></p>\n  <q>\n    <x>1</x>\n  </q>\n</r>\n", got); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+	})
 }
 
 func TestXmlComments_SingleLine(t *testing.T) {

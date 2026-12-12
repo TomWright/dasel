@@ -430,7 +430,12 @@ func indentString(depth int) string {
 func (e *xmlElement) MarshalXML(enc *xml.Encoder, start xml.StartElement) error {
 	// Write processing instructions before the element (document-level)
 	if len(e.ProcessingInstructions) > 0 {
-		for _, pi := range e.ProcessingInstructions {
+		for i, pi := range e.ProcessingInstructions {
+			// The XML declaration can only start a document. Anywhere else it
+			// can't be written, so it is left out.
+			if pi.Target == "xml" && (!e.first || i > 0) {
+				continue
+			}
 			if err := enc.EncodeToken(xml.ProcInst{
 				Target: pi.Target,
 				Inst:   []byte(pi.Value),
