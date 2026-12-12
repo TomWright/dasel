@@ -208,6 +208,11 @@ func TestFuncDel(t *testing.T) {
 		s:    `del(a.filter($this > 5)...)`,
 		root: `{"a":[1,2]}`,
 	}.run)
+	t.Run("spread of a list holding a search with no matches", delJSONTest{
+		in:   `{"u":[{"name":"a","password":"x"}],"n":1}`,
+		s:    `del([..password, ..secret]...)`,
+		root: `{"u":[{"name":"a"}],"n":1}`,
+	}.run)
 	// Assignments and object literals can leave the same value in more than
 	// one entry. Only the entry it was selected from is deleted.
 	t.Run("renaming a key", delJSONTest{
