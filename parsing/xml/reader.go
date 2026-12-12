@@ -67,15 +67,67 @@ func (j *xmlReader) Read(data []byte) (*model.Value, error) {
 	res.MarkAsDocument()
 	lines := newLineIndex(data)
 	comments := make([]parsing.SourceComment, 0, len(p.comments))
+	multiLine := false
 	for _, c := range p.comments {
+		pos := lines.pos(c.start)
+		// A comment is kept as one entry, however many lines it is written
+		// on. The lines after its first are given placeholders, so that
+		// comments are placed knowing which lines they are on.
+		n := strings.Count(c.text, "\n") + 1
+		sourceLines := make([]string, n)
+		sourceLines[0] = xmlCommentText(c.text, pos.Col-1+len("<!--"))
+		for i := 1; i < n; i++ {
+			sourceLines[i] = commentContinuation
+		}
+		multiLine = multiLine || n > 1
 		comments = append(comments, parsing.SourceComment{
-			Lines:  xmlCommentLines(c.text),
-			Pos:    lines.pos(c.start),
+			Lines:  sourceLines,
+			Pos:    pos,
 			Inline: c.inline,
 		})
 	}
 	parsing.AttachSourceComments(el.childEntries(lines), comments, res, res, -1)
+	if multiLine {
+		el.dropCommentContinuations()
+	}
 	return res, nil
+}
+
+// commentContinuation stands in for the lines of a comment after its first
+// while comments are placed, and is then dropped.
+const commentContinuation = "\x00xml comment continuation\x00"
+
+// dropCommentContinuations removes the placeholders for the lines of
+// comments after their first from the comments of the values read from the
+// element and the elements within it.
+func (e *xmlElement) dropCommentContinuations() {
+	dropCommentContinuations(e.value)
+	dropCommentContinuations(e.textValue)
+	for _, child := range e.Children {
+		child.dropCommentContinuations()
+	}
+}
+
+func dropCommentContinuations(v *model.Value) {
+	c := v.Comments()
+	if c.IsEmpty() {
+		return
+	}
+	isContinuation := func(s string) bool { return s == commentContinuation }
+	c.Before = slices.DeleteFunc(slices.Clone(c.Before), isContinuation)
+	c.Inline = strings.ReplaceAll(c.Inline, " "+commentContinuation, "")
+	c.After = slices.DeleteFunc(slices.Clone(c.After), isContinuation)
+	v.SetComments(c)
+}
+
+// commentTexts returns the text of comments, without the placeholders for
+// the lines after their first.
+func commentTexts(comments []parsing.SourceComment) []string {
+	res := make([]string, 0, len(comments))
+	for _, c := range comments {
+		res = append(res, c.Lines[0])
+	}
+	return res
 }
 
 // xmlParser reads elements and comments from a decoder.
@@ -85,7 +137,8 @@ type xmlParser struct {
 	comments []xmlSourceComment
 	// lastTokenEnd is the offset at which the last token ended.
 	lastTokenEnd int64
-	// lastCodeEnd is the offset at which the last token other than a comment or whitespace ended.
+	// lastCodeEnd is the offset at which the last token other than a comment
+	// or whitespace ended, not counting the whitespace after any text.
 	lastCodeEnd int64
 }
 
@@ -132,7 +185,8 @@ func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
 			End:        lines.pos(child.end),
 			InlineLine: lines.pos(child.end).Line,
 		}
-		if len(child.Children) > 0 {
+		switch {
+		case len(child.Children) > 0:
 			openLine := lines.pos(child.innerStart).Line
 			value := child.value
 			childEntries := child.childEntries(lines)
@@ -143,18 +197,93 @@ func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
 			entry.Children = func(comments []parsing.SourceComment) {
 				parsing.AttachSourceComments(childEntries, comments, value, nil, openLine)
 			}
+		case child.hasComments:
+			// Comments inside an element without child elements stay inside
+			// it: around its text if it has any, or after its value otherwise.
+			value := child.value
+			var textEntries []parsing.SourceEntry
+			if child.textValue != nil {
+				textEntries = []parsing.SourceEntry{{
+					Value:      child.textValue,
+					Start:      lines.pos(child.textStart),
+					End:        lines.pos(child.textEnd),
+					InlineLine: lines.pos(child.textEnd).Line,
+				}}
+			}
+			entry.InnerStart = lines.pos(child.innerStart)
+			entry.InnerEnd = lines.pos(child.innerEnd)
+			entry.Children = func(comments []parsing.SourceComment) {
+				if textEntries != nil {
+					parsing.AttachSourceComments(textEntries, comments, value, nil, -1)
+					return
+				}
+				if len(comments) == 0 {
+					return
+				}
+				inner := commentTexts(comments)
+				parsing.AddCommentsAfter(value, inner)
+				value.SetMetadataValue(xmlInnerCommentsKey, len(inner))
+			}
 		}
 		res = append(res, entry)
 	}
 	return res
 }
 
-// xmlCommentLines returns the lines of an XML comment.
-func xmlCommentLines(text string) []string {
+// xmlCommentText returns the text of an XML comment, which starts at column
+// col of its line. A comment written on several lines is returned with a
+// line break between each line, without the lines holding only its markers,
+// and without the indentation common to its lines, so that the indentation
+// of each line relative to the others is kept.
+func xmlCommentText(text string, col int) string {
 	if !strings.ContainsAny(text, "\r\n") {
-		return []string{strings.TrimSuffix(strings.TrimPrefix(text, " "), " ")}
+		return strings.TrimSuffix(strings.TrimPrefix(text, " "), " ")
 	}
-	return parsing.BlockCommentLines(text)
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+
+	// The text on the line of the opening marker has no indentation of its
+	// own, so it only limits the indentation removed from the other lines.
+	first := strings.TrimLeft(lines[0], " \t")
+	firstCol := col + len(lines[0]) - len(first)
+	indent, found := "", false
+	for _, l := range lines[1:] {
+		if l == "" {
+			continue
+		}
+		lineIndent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+		if !found {
+			indent, found = lineIndent, true
+			continue
+		}
+		n := 0
+		for n < len(indent) && n < len(lineIndent) && indent[n] == lineIndent[n] {
+			n++
+		}
+		indent = indent[:n]
+	}
+	if first != "" && firstCol < len(indent) {
+		indent = indent[:firstCol]
+	}
+
+	res := make([]string, 0, len(lines))
+	if first != "" {
+		res = append(res, first)
+	}
+	for _, l := range lines[1:] {
+		if len(res) == 0 && l == "" {
+			continue
+		}
+		res = append(res, strings.TrimPrefix(l, indent))
+	}
+	for len(res) > 0 && res[len(res)-1] == "" {
+		res = res[:len(res)-1]
+	}
+	return strings.Join(res, "\n")
 }
 
 func (e *xmlElement) toStructuredModel() (*model.Value, error) {
@@ -167,7 +296,7 @@ func (e *xmlElement) toStructuredModel() (*model.Value, error) {
 	res := model.NewMapValue()
 	e.value = res
 	if len(e.ProcessingInstructions) > 0 {
-		res.SetMetadataValue("xml_processing_instructions", e.ProcessingInstructions)
+		res.SetMetadataValue(xmlProcessingInstructionsKey, e.ProcessingInstructions)
 	}
 	if err := res.SetMapKey("name", model.NewStringValue(e.Name)); err != nil {
 		return nil, err
@@ -176,7 +305,11 @@ func (e *xmlElement) toStructuredModel() (*model.Value, error) {
 		return nil, err
 	}
 
-	if err := res.SetMapKey("content", model.NewStringValue(e.Content)); err != nil {
+	content := model.NewStringValue(e.Content)
+	if e.hasText {
+		e.textValue = content
+	}
+	if err := res.SetMapKey("content", content); err != nil {
 		return nil, err
 	}
 	children := model.NewSliceValue()
@@ -196,15 +329,20 @@ func (e *xmlElement) toStructuredModel() (*model.Value, error) {
 }
 
 func (e *xmlElement) toFriendlyModel() (*model.Value, error) {
-	if len(e.Attrs) == 0 && len(e.Children) == 0 {
+	// An element holding comments is read as a map, so that the comments
+	// can be kept on its text, or on the map if it has no text.
+	if len(e.Attrs) == 0 && len(e.Children) == 0 && !e.hasComments {
 		e.value = model.NewStringValue(e.Content)
+		if len(e.ProcessingInstructions) > 0 {
+			e.value.SetMetadataValue(xmlProcessingInstructionsKey, e.ProcessingInstructions)
+		}
 		return e.value, nil
 	}
 
 	res := model.NewMapValue()
 	e.value = res
 	if len(e.ProcessingInstructions) > 0 {
-		res.SetMetadataValue("xml_processing_instructions", e.ProcessingInstructions)
+		res.SetMetadataValue(xmlProcessingInstructionsKey, e.ProcessingInstructions)
 	}
 	for _, attr := range e.Attrs {
 		if err := res.SetMapKey("-"+attr.Name, model.NewStringValue(attr.Value)); err != nil {
@@ -213,7 +351,8 @@ func (e *xmlElement) toFriendlyModel() (*model.Value, error) {
 	}
 
 	if len(e.Content) > 0 {
-		if err := res.SetMapKey("#text", model.NewStringValue(e.Content)); err != nil {
+		e.textValue = model.NewStringValue(e.Content)
+		if err := res.SetMapKey("#text", e.textValue); err != nil {
 			return nil, err
 		}
 	}
@@ -281,16 +420,28 @@ func (p *xmlParser) nextToken() (xml.Token, int64, error) {
 	start := p.lastTokenEnd
 	t, err := p.decoder.Token()
 	p.lastTokenEnd = p.decoder.InputOffset()
-	switch t := t.(type) {
+	switch t.(type) {
 	case xml.Comment:
 	case xml.CharData:
-		if len(bytes.TrimSpace(t)) > 0 {
-			p.lastCodeEnd = p.lastTokenEnd
+		if _, end, ok := p.textBounds(start, p.lastTokenEnd); ok {
+			p.lastCodeEnd = end
 		}
 	default:
 		p.lastCodeEnd = p.lastTokenEnd
 	}
 	return t, start, err
+}
+
+// textBounds returns where the text between two offsets starts and ends,
+// without the white space around it, and false if it is all white space.
+func (p *xmlParser) textBounds(start, end int64) (int64, int64, bool) {
+	src := p.source(start, end)
+	trimmed := bytes.TrimLeft(src, " \t\r\n")
+	if len(trimmed) == 0 {
+		return 0, 0, false
+	}
+	textStart := start + int64(len(src)-len(trimmed))
+	return textStart, textStart + int64(len(bytes.TrimRight(trimmed, " \t\r\n"))), true
 }
 
 func (p *xmlParser) parseElement(element xml.StartElement, depth int) (*xmlElement, error) {
@@ -351,6 +502,13 @@ func (p *xmlParser) parseElement(element xml.StartElement, depth int) (*xmlEleme
 				continue
 			}
 			el.Content += stringContent
+			if textStart, textEnd, ok := p.textBounds(start, p.lastTokenEnd); ok {
+				if !el.hasText {
+					el.textStart = textStart
+				}
+				el.textEnd = textEnd
+				el.hasText = true
+			}
 		case xml.EndElement:
 			el.innerEnd = start
 			el.end = p.lastTokenEnd
@@ -368,6 +526,8 @@ func (p *xmlParser) parseElement(element xml.StartElement, depth int) (*xmlEleme
 				start:  start,
 				inline: p.lastCodeEnd > 0 && !bytes.ContainsAny(p.source(p.lastCodeEnd, start), "\r\n"),
 			})
+			// The comments of the document itself don't change how it is read.
+			el.hasComments = depth > 0
 			continue
 		case xml.ProcInst:
 			pi := &xmlProcessingInstruction{
