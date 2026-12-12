@@ -94,4 +94,31 @@ func TestValue_DeleteValues(t *testing.T) {
 			t.Errorf("expected no error, got %v", err)
 		}
 	})
+
+	t.Run("value read again after being selected", func(t *testing.T) {
+		shared := model.NewValue(orderedmap.NewMap().Set("k", model.NewIntValue(1)))
+		v := model.NewValue(orderedmap.NewMap().Set("x", shared).Set("y", shared))
+		x, _ := v.GetMapKey("x")
+		selected, err := model.Select(x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Reading the same value from y must not change which entry is deleted.
+		y, _ := v.GetMapKey("y")
+		k, _ := y.GetMapKey("k")
+		more, err := model.Select(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := v.DeleteSelections(selected, more); err != nil {
+			t.Fatal(err)
+		}
+		keys, _ := v.MapKeys()
+		if exp := []string{"y"}; !reflect.DeepEqual(keys, exp) {
+			t.Errorf("expected keys %v, got %v", exp, keys)
+		}
+		if keys, _ := shared.MapKeys(); len(keys) != 0 {
+			t.Errorf("expected k to be deleted, got keys %v", keys)
+		}
+	})
 }

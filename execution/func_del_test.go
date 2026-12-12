@@ -225,6 +225,36 @@ func TestFuncDel(t *testing.T) {
 		s:    `$this.b = a; $root.del($root.a, $root.b)`,
 		root: `{}`,
 	}.run)
+	t.Run("value assigned to another key, then read from both", delJSONTest{
+		in:   `{"x":{"k":1},"y":{"k":2},"z":1}`,
+		s:    `$this.x = y; $root.del($root.x, $root.y.k)`,
+		root: `{"y":{},"z":1}`,
+	}.run)
+	t.Run("value assigned to another key, then read from both in reverse", delJSONTest{
+		in:   `{"x":{"k":1},"y":{"k":2},"z":1}`,
+		s:    `$this.x = y; $root.del($root.y, $root.x.k)`,
+		root: `{"x":{},"z":1}`,
+	}.run)
+	t.Run("value assigned to another key, deleting it and the list holding it", delJSONTest{
+		in:   `{"l":[{"k":1},2],"z":0}`,
+		s:    `$this.z = l[0]; $root.del($root.l, $root.l[0])`,
+		root: `{"z":{"k":1}}`,
+	}.run)
+	t.Run("value assigned to another key, deleting the same entry twice", delJSONTest{
+		in:   `{"l":[{"k":1},2],"z":0}`,
+		s:    `$this.z = l[0]; $root.del($root.l[0], $root.l[0])`,
+		root: `{"l":[2],"z":{"k":1}}`,
+	}.run)
+	t.Run("value assigned to another index, deleting both by filter", delJSONTest{
+		in:   `{"l":[{"k":1},{"k":2},3]}`,
+		s:    `$this.l[1] = l[0]; $root.del($root.l.filter(typeOf($this) == "map"))`,
+		root: `{"l":[3]}`,
+	}.run)
+	t.Run("value assigned to another key, deleting both by spread", delJSONTest{
+		in:   `{"m":{"x":{"k":1},"y":0},"z":1}`,
+		s:    `$this.m.y = m.x; $root.del($root.m...)`,
+		root: `{"m":{},"z":1}`,
+	}.run)
 	t.Run("filtered copy kept while deleting the originals by spread", delJSONTest{
 		in:   `{"keep":0,"users":[{"name":"a","admin":true},{"name":"b","admin":false}]}`,
 		s:    `$this.keep = users.filter(admin); $root.del($root.users...)`,

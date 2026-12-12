@@ -13,7 +13,13 @@ import (
 var FuncDel = NewFunc(
 	"del",
 	func(ctx context.Context, data *model.Value, args model.Values) (*model.Value, error) {
-		if err := data.DeleteValues(args...); err != nil {
+		var err error
+		if selections, ok := selectionsFrom(ctx); ok {
+			err = data.DeleteSelections(selections...)
+		} else {
+			err = data.DeleteValues(args...)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return data, nil
