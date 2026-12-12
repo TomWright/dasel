@@ -21,6 +21,12 @@ func newHCLReader(options parsing.ReaderOptions) (parsing.Reader, error) {
 
 type hclReader struct {
 	alwaysReadLabelsToSlice bool
+}
+
+// hclDecoder holds the state of a single Read, so that one reader can be used
+// by several goroutines at once.
+type hclDecoder struct {
+	*hclReader
 	// blockLists holds the lists of repeated blocks made while reading.
 	blockLists []*model.Value
 }
@@ -45,14 +51,14 @@ func (r *hclReader) Read(data []byte) (*model.Value, error) {
 		return nil, fmt.Errorf("failed to assert file body type")
 	}
 
-	r.blockLists = nil
-	res, entries, err := r.decodeHCLBody(body)
+	d := &hclDecoder{hclReader: r}
+	res, entries, err := d.decodeHCLBody(body)
 	if err != nil {
 		return nil, err
 	}
 	res.MarkAsDocument()
 	parsing.AttachSourceComments(entries, readComments(data), res, res, -1)
-	if err := r.unlinkBlocks(); err != nil {
+	if err := d.unlinkBlocks(); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -65,8 +71,8 @@ func (r *hclReader) Read(data []byte) (*model.Value, error) {
 // the whole list rather than the one block. It is moved rather than copied
 // while reading so that its comments, attached once the whole document is
 // read, go on the value in the list.
-func (r *hclReader) unlinkBlocks() error {
-	for _, list := range r.blockLists {
+func (d *hclDecoder) unlinkBlocks() error {
+	for _, list := range d.blockLists {
 		n, err := list.SliceLen()
 		if err != nil {
 			return err
@@ -89,16 +95,15 @@ func (r *hclReader) unlinkBlocks() error {
 			}
 		}
 	}
-	r.blockLists = nil
 	return nil
 }
 
-func (r *hclReader) decodeHCLBody(body *hclsyntax.Body) (*model.Value, []parsing.SourceEntry, error) {
+func (d *hclDecoder) decodeHCLBody(body *hclsyntax.Body) (*model.Value, []parsing.SourceEntry, error) {
 	res := model.NewMapValue()
 	entries := make([]parsing.SourceEntry, 0)
 
 	for _, attr := range sortedAttributes(body.Attributes) {
-		val, err := r.decodeHCLExpr(attr.Expr)
+		val, err := d.decodeHCLExpr(attr.Expr)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to decode attr %q: %w", attr.Name, err)
 		}
@@ -110,7 +115,7 @@ func (r *hclReader) decodeHCLBody(body *hclsyntax.Body) (*model.Value, []parsing
 	}
 
 	for _, block := range body.Blocks {
-		blockVal, blockEntries, err := r.decodeHCLBlock(block, res)
+		blockVal, blockEntries, err := d.decodeHCLBlock(block, res)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -146,7 +151,7 @@ func sortedAttributes(attrs hclsyntax.Attributes) []*hclsyntax.Attribute {
 
 // decodeHCLBlock decodes the block into res, and returns the value read from
 // the block's body along with the entries within it.
-func (r *hclReader) decodeHCLBlock(block *hclsyntax.Block, res *model.Value) (*model.Value, []parsing.SourceEntry, error) {
+func (d *hclDecoder) decodeHCLBlock(block *hclsyntax.Block, res *model.Value) (*model.Value, []parsing.SourceEntry, error) {
 	key := block.Type
 	v := res
 	for _, label := range block.Labels {
@@ -172,7 +177,7 @@ func (r *hclReader) decodeHCLBlock(block *hclsyntax.Block, res *model.Value) (*m
 		key = label
 	}
 
-	body, entries, err := r.decodeHCLBody(block.Body)
+	body, entries, err := d.decodeHCLBody(block.Body)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -206,12 +211,12 @@ func (r *hclReader) decodeHCLBlock(block *hclsyntax.Block, res *model.Value) (*m
 			if err := v.SetMapKey(key, newKeyV); err != nil {
 				return nil, nil, err
 			}
-			r.blockLists = append(r.blockLists, newKeyV)
+			d.blockLists = append(d.blockLists, newKeyV)
 		default:
 			return nil, nil, fmt.Errorf("unexpected type: %s", keyV.Type())
 		}
 	} else {
-		if r.alwaysReadLabelsToSlice {
+		if d.alwaysReadLabelsToSlice {
 			slice := model.NewSliceValue()
 			if err := slice.Append(body); err != nil {
 				return nil, nil, err
