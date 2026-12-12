@@ -100,7 +100,7 @@ func (e *tomlEncoder) line(s string) {
 }
 
 func (e *tomlEncoder) commentLines(lines []string) {
-	for _, l := range lines {
+	for _, l := range parsing.CommentLines(lines) {
 		e.line(parsing.CommentLine("#", l))
 	}
 }
@@ -127,7 +127,7 @@ func withInlineComment(s string, comment string) string {
 	if comment == "" {
 		return s
 	}
-	return s + " " + parsing.CommentLine("#", comment)
+	return s + " " + parsing.CommentLine("#", parsing.InlineCommentText(comment))
 }
 
 // isTable returns true if the value is written as a [table].
@@ -319,11 +319,11 @@ func (e *tomlEncoder) inlineValue(v *model.Value, depth int) (string, error) {
 		b.WriteString("[\n")
 		for i, item := range items {
 			c := itemComments[i]
-			for _, l := range c.Before {
+			for _, l := range parsing.CommentLines(c.Before) {
 				b.WriteString(inner + parsing.CommentLine("#", l) + "\n")
 			}
 			b.WriteString(inner + withInlineComment(item+",", c.Inline) + "\n")
-			for _, l := range c.After {
+			for _, l := range parsing.CommentLines(c.After) {
 				b.WriteString(inner + parsing.CommentLine("#", l) + "\n")
 			}
 		}

@@ -63,7 +63,7 @@ func (w *hclOutput) line(s string) {
 }
 
 func (w *hclOutput) commentLines(lines []string) {
-	for _, l := range lines {
+	for _, l := range parsing.CommentLines(lines) {
 		w.line(parsing.CommentLine("#", l))
 	}
 }
@@ -89,7 +89,7 @@ func withInlineComment(s string, comment string) string {
 	if comment == "" {
 		return s
 	}
-	return s + " " + parsing.CommentLine("#", comment)
+	return s + " " + parsing.CommentLine("#", parsing.InlineCommentText(comment))
 }
 
 // hclBlock is a block to write.
@@ -220,11 +220,11 @@ func (w *hclOutput) expression(v *model.Value) (string, error) {
 			var b strings.Builder
 			b.WriteString("[\n")
 			for i, item := range items {
-				for _, l := range comments[i].Before {
+				for _, l := range parsing.CommentLines(comments[i].Before) {
 					b.WriteString(parsing.CommentLine("#", l) + "\n")
 				}
 				b.WriteString(withInlineComment(item+",", comments[i].Inline) + "\n")
-				for _, l := range comments[i].After {
+				for _, l := range parsing.CommentLines(comments[i].After) {
 					b.WriteString(parsing.CommentLine("#", l) + "\n")
 				}
 			}

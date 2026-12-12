@@ -50,14 +50,15 @@ func commentText(line string) string {
 	if line == "" {
 		return ""
 	}
-	return "# " + line
+	return parsing.CommentLine("#", parsing.InlineCommentText(line))
 }
 
 // commentBlock returns the comment lines as a go-yaml comment.
 func commentBlock(lines []string) string {
+	lines = parsing.CommentLines(lines)
 	res := make([]string, len(lines))
 	for i, l := range lines {
-		res[i] = strings.TrimRight("# "+l, " ")
+		res[i] = strings.TrimRight(parsing.CommentLine("#", l), " ")
 	}
 	return strings.Join(res, "\n")
 }

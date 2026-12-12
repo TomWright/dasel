@@ -104,7 +104,7 @@ func (g *generator) writeDocument(doc *Document, depth int) error {
 
 // writeComments writes full-line comments.
 func (g *generator) writeComments(lines []string, depth int) error {
-	for _, l := range lines {
+	for _, l := range splitCommentLines(lines) {
 		if err := g.writeIndent(depth); err != nil {
 			return err
 		}
@@ -115,9 +115,25 @@ func (g *generator) writeComments(lines []string, depth int) error {
 	return nil
 }
 
+// lineBreaks replaces the line breaks in an inline comment with spaces.
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+
+// splitCommentLines splits any comment line holding a line break into separate lines.
+func splitCommentLines(lines []string) []string {
+	res := make([]string, 0, len(lines))
+	for _, l := range lines {
+		res = append(res, strings.Split(strings.ReplaceAll(strings.ReplaceAll(l, "\r\n", "\n"), "\r", "\n"), "\n")...)
+	}
+	return res
+}
+
 func commentLine(text string) string {
+	text = lineBreaks.Replace(text)
 	if text == "" {
 		return "//"
+	}
+	if text[0] == '/' {
+		return "//" + text
 	}
 	return "// " + text
 }

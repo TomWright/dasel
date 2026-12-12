@@ -37,6 +37,25 @@ other: 1 # other inline
 `),
 	}))
 
+	t.Run("assigning a value with comments of its own keeps the comments of the replaced value", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "other = users[1].name"},
+		in:   []byte(commentedUsers),
+		stdout: []byte(`# the users
+users:
+    # bob's entry
+    - name: bob # bob inline
+      age: 40
+    # alice's entry
+    - name: alice # alice inline
+      age: 30
+    # charlie's entry
+    - name: charlie
+      age: 20
+# other head
+other: alice # other inline
+`),
+	}))
+
 	t.Run("assigning keeps the comments of the replaced value", runTest(testCase{
 		args: []string{"-i", "yaml", "--root", "other = 2"},
 		in:   []byte(commentedUsers),

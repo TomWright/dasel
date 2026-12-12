@@ -121,7 +121,7 @@ func (w *iniOutput) line(s string) {
 }
 
 func (w *iniOutput) commentLines(lines []string) {
-	for _, l := range lines {
+	for _, l := range parsing.CommentLines(lines) {
 		w.line(parsing.CommentLine(";", l))
 	}
 }
@@ -137,7 +137,7 @@ func withInlineComment(s string, comment string) string {
 	if comment == "" {
 		return s
 	}
-	return s + " " + parsing.CommentLine(";", comment)
+	return s + " " + parsing.CommentLine(";", parsing.InlineCommentText(comment))
 }
 
 func (w *iniOutput) section(sec *iniSection, first bool) error {

@@ -310,3 +310,84 @@ func TestComments_Compact(t *testing.T) {
 		})
 	}
 }
+
+func TestCommentLine(t *testing.T) {
+	tests := []struct {
+		marker, text, exp string
+	}{
+		{"#", "", "#"},
+		{"#", "note", "# note"},
+		{"#", "# Section", "## Section"},
+		{"#", "#########", "##########"},
+		{"//", "/ doc", "/// doc"},
+		{";", "; twice", ";; twice"},
+		{"#", "- item", "# - item"},
+	}
+	for _, tc := range tests {
+		if got := parsing.CommentLine(tc.marker, tc.text); got != tc.exp {
+			t.Errorf("CommentLine(%q, %q): expected %q, got %q", tc.marker, tc.text, tc.exp, got)
+		}
+	}
+}
+
+func TestCommentLines(t *testing.T) {
+	got := parsing.CommentLines([]string{"a", "b\nc", "d\r\ne", "f\rg"})
+	if diff := cmp.Diff([]string{"a", "b", "c", "d", "e", "f", "g"}, got); diff != "" {
+		t.Errorf("unexpected lines (-want +got):\n%s", diff)
+	}
+	if got := parsing.InlineCommentText("a\nb\r\nc"); got != "a b c" {
+		t.Errorf("expected line breaks replaced with spaces, got %q", got)
+	}
+}
+
+// TestComments_RepeatedMarkers checks that comments starting with their own
+// marker, such as headings and separator lines, are written as they were read.
+func TestComments_RepeatedMarkers(t *testing.T) {
+	docs := []struct {
+		format parsing.Format
+		doc    string
+	}{
+		{yaml.YAML, "##########\n## Section\na: 1 ## a inline\n"},
+		{toml.TOML, "##########\n## Section\na = 1 ## a inline\n"},
+		{ini.INI, ";;;;;;;;;;\n;; Section\na = 1 ;; a inline\n"},
+		{hcl.HCL, "##########\n## Section\na = 1 ## a inline\n"},
+		{kdl.KDL, "//////////\n/// Section\na 1 /// a inline\n"},
+	}
+	for _, d := range docs {
+		t.Run(d.format.String(), func(t *testing.T) {
+			root := readCommentDoc(t, d.format, d.doc)
+			got := writeCommentDoc(t, d.format, root, parsing.DefaultWriterOptions())
+			if diff := cmp.Diff(d.doc, got); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestComments_LineBreaks checks that comments holding line breaks, such as
+// ones set through the Go API, are written as separate comment lines rather
+// than breaking the document.
+func TestComments_LineBreaks(t *testing.T) {
+	for _, format := range []parsing.Format{yaml.YAML, toml.TOML, ini.INI, hcl.HCL, kdl.KDL} {
+		t.Run(format.String(), func(t *testing.T) {
+			root := model.NewMapValue()
+			a := model.NewIntValue(1)
+			a.SetComments(model.Comments{Before: []string{"first\nsecond"}, Inline: "one\ntwo"})
+			if err := root.SetMapKey("a", a); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.SetMapKey("b", model.NewIntValue(2)); err != nil {
+				t.Fatal(err)
+			}
+			out := writeCommentDoc(t, format, root, parsing.DefaultWriterOptions())
+			got := readCommentDoc(t, format, out)
+			assertComments(t, got, []commentPath{
+				{[]any{"a"}, model.Comments{Before: []string{"first", "second"}, Inline: "one two"}},
+				{[]any{"b"}, model.Comments{}},
+			})
+			if t.Failed() {
+				t.Logf("written %s:\n%s", format, out)
+			}
+		})
+	}
+}

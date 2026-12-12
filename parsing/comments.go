@@ -152,11 +152,49 @@ func StripCommentMarker(comment string, marker string) string {
 }
 
 // CommentLine returns a comment line with the given marker, such as # or //.
+// A space separates the marker from the text, unless the text starts with the
+// marker's first character, so that comments such as "## Section" or a row of
+// # characters are written as they were read.
 func CommentLine(marker string, text string) string {
 	if text == "" {
 		return marker
 	}
+	if text[0] == marker[0] {
+		return marker + text
+	}
 	return marker + " " + text
+}
+
+// CommentLines returns the comment lines with any line holding a line break
+// split into separate lines, for formats whose comments end at a line break.
+func CommentLines(lines []string) []string {
+	if !slices.ContainsFunc(lines, hasLineBreak) {
+		return lines
+	}
+	res := make([]string, 0, len(lines))
+	for _, l := range lines {
+		res = append(res, splitLines(l)...)
+	}
+	return res
+}
+
+// InlineCommentText returns an inline comment on a single line, with any line
+// breaks replaced by spaces.
+func InlineCommentText(text string) string {
+	if !hasLineBreak(text) {
+		return text
+	}
+	return strings.Join(splitLines(text), " ")
+}
+
+func hasLineBreak(s string) bool {
+	return strings.ContainsAny(s, "\r\n")
+}
+
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Split(s, "\n")
 }
 
 // SourcePos is a position in a document.
@@ -231,8 +269,12 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 
 	collector := NewCommentCollector(doc)
 	var prev *SourceEntry
-	handle := func(c SourceComment) {
-		if c.Inline {
+	// next is the entry after the comment, if any. A comment followed on the
+	// same line by the next entry, as in a document written on one line,
+	// comes before that entry rather than being the inline comment of the
+	// one before it.
+	handle := func(c SourceComment, next *SourceEntry) {
+		if c.Inline && (next == nil || next.Start.Line > c.Pos.Line+len(c.Lines)-1) {
 			if prev != nil && (c.Pos.Line == prev.End.Line || c.Pos.Line == prev.InlineLine) && prev.Value.Comments().Inline == "" {
 				SetInlineComment(prev.Value, strings.Join(c.Lines, " "))
 				return
@@ -251,7 +293,7 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 	for i := range entries {
 		e := &entries[i]
 		for ci < len(own) && own[ci].Pos.Before(e.Start) {
-			handle(own[ci])
+			handle(own[ci], e)
 			ci++
 		}
 		collector.Value(e.Value, e.Start.Line, e.End.Line)
@@ -261,7 +303,7 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 		}
 	}
 	for ; ci < len(own); ci++ {
-		handle(own[ci])
+		handle(own[ci], nil)
 	}
 	collector.End(container)
 }
