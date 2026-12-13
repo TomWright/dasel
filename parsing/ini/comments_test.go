@@ -138,6 +138,21 @@ y = 1
 				"\"\"\"e`f\"\"\" = 3 ; ef\n",
 		},
 		{
+			// The default section's header is the document's, which is
+			// never empty, so the comment isn't moved to the end of it.
+			name: "a comment after an empty default section",
+			in: `[DEFAULT]
+; c
+
+[s]
+y = 2
+`,
+			out: `; c
+[s]
+y = 2
+`,
+		},
+		{
 			name: "a comment after a section header, followed by a blank line",
 			in: `[s]
 ; about a
@@ -429,6 +444,32 @@ y = 2
 				t.Errorf("output changed when read back (-first +second):\n%s", cmp.Diff(got, again))
 			}
 		})
+	}
+}
+
+// Selecting a section writes the comments within it, but not the comments
+// around it.
+func TestIniComments_Selected(t *testing.T) {
+	root := readINI(t, `; doc head
+
+; a head
+a = 1 ; a inline
+
+; s head
+[s] ; s inline
+; k head
+k = 1 ; k inline
+; k after
+
+; doc foot
+`)
+	s, err := root.GetMapKey("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := "; k head\nk = 1 ; k inline\n; k after\n"
+	if diff := cmp.Diff(exp, writeINI(t, s)); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
 	}
 }
 

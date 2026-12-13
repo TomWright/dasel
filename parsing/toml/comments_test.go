@@ -328,6 +328,56 @@ c = 2
 	})
 }
 
+// Selecting part of a document writes the comments within it, but not the
+// comments around it.
+func TestTomlComments_Selected(t *testing.T) {
+	r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := r.Read([]byte(`# doc head
+
+# a head
+a = 1 # a inline
+
+# s head
+[s] # s inline
+# k head
+k = 1 # k inline
+# k after
+
+# doc foot
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, key, exp string
+	}{
+		{"table", "s", "# k head\nk = 1 # k inline\n# k after\n"},
+		{"scalar", "a", "1\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := root.GetMapKey(tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := toml.TOML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.Write(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.exp, string(out)); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestTomlComments_EmptyBlocks(t *testing.T) {
 	r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
 	if err != nil {

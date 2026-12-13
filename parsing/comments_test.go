@@ -271,6 +271,22 @@ func TestComments_RoundTrip(t *testing.T) {
 	}
 }
 
+// TestComments_CRLF checks that comments are read from documents with \r\n
+// line breaks without the \r, and are written back as they are from the
+// same document with \n line breaks.
+func TestComments_CRLF(t *testing.T) {
+	for _, d := range commentDocs {
+		t.Run(d.format.String(), func(t *testing.T) {
+			root := readCommentDoc(t, d.format, strings.ReplaceAll(d.doc, "\n", "\r\n"))
+			assertComments(t, root, expectedComments(d))
+			got := writeCommentDoc(t, d.format, root, parsing.DefaultWriterOptions())
+			if diff := cmp.Diff(d.doc, got); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestComments_CrossFormat(t *testing.T) {
 	for _, from := range commentDocs {
 		for _, to := range commentDocs {
@@ -338,6 +354,27 @@ func TestCommentLines(t *testing.T) {
 	}
 	if got := parsing.InlineCommentText("a \nb\r\nc"); got != "a b c" {
 		t.Errorf("expected line breaks replaced with spaces, got %q", got)
+	}
+}
+
+func TestBlockCommentLines(t *testing.T) {
+	tests := []struct {
+		in  string
+		exp []string
+	}{
+		{"/* a */", []string{"a"}},
+		{"/*\n  a\n  b\n*/", []string{"a", "b"}},
+		{"/* a\n*/", []string{"a"}},
+		{"/*\n a */", []string{"a"}},
+		{"/* a\r\n b */", []string{"a", "b"}},
+		{"/* a\n\n b */", []string{"a", "", "b"}},
+		{"/**/", []string{""}},
+		{"/*\n*/", []string{""}},
+	}
+	for _, tc := range tests {
+		if diff := cmp.Diff(tc.exp, parsing.BlockCommentLines(tc.in)); diff != "" {
+			t.Errorf("BlockCommentLines(%q): unexpected lines (-want +got):\n%s", tc.in, diff)
+		}
 	}
 }
 
