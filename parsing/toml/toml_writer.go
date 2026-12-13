@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	pkg "github.com/pelletier/go-toml/v2"
 	"github.com/tomwright/dasel/v3/model"
@@ -461,18 +462,7 @@ func encodeRootValue(encoder *pkg.Encoder, buf *bytes.Buffer, value *model.Value
 		return buf.Bytes(), nil
 	}
 
-	// The inline option keeps maps and lists of maps as inline tables, rather than
-	// go-toml emitting table headers built from the placeholder key.
-	tag := rootValueKey + ",inline"
-	if multiline {
-		tag += ",multiline"
-	}
-	wrapperType := reflect.StructOf([]reflect.StructField{{
-		Name: "F0",
-		Type: typ,
-		Tag:  reflect.StructTag(fmt.Sprintf(`toml:"%s"`, tag)),
-	}})
-	wrapper := reflect.New(wrapperType).Elem()
+	wrapper := reflect.New(wrapperType(typ, multiline)).Elem()
 	wrapper.Field(0).Set(rv)
 
 	if err := encoder.Encode(wrapper.Interface()); err != nil {
@@ -485,6 +475,38 @@ func encodeRootValue(encoder *pkg.Encoder, buf *bytes.Buffer, value *model.Value
 		return nil, fmt.Errorf("toml encode failed: unexpected encoding of top-level value: %s", string(out))
 	}
 	return out[len(prefix):], nil
+}
+
+// wrapperKey identifies a struct type made by wrapperType.
+type wrapperKey struct {
+	typ       reflect.Type
+	multiline bool
+}
+
+// wrapperTypes holds the struct types made by wrapperType, as each value is
+// written on its own and making the type again for each is slow.
+var wrapperTypes sync.Map
+
+// wrapperType returns a struct type with a single field of type typ, which
+// go-toml writes as a key/value with the placeholder key.
+func wrapperType(typ reflect.Type, multiline bool) reflect.Type {
+	key := wrapperKey{typ: typ, multiline: multiline}
+	if t, ok := wrapperTypes.Load(key); ok {
+		return t.(reflect.Type)
+	}
+	// The inline option keeps maps and lists of maps as inline tables, rather than
+	// go-toml emitting table headers built from the placeholder key.
+	tag := rootValueKey + ",inline"
+	if multiline {
+		tag += ",multiline"
+	}
+	t := reflect.StructOf([]reflect.StructField{{
+		Name: "F0",
+		Type: typ,
+		Tag:  reflect.StructTag(fmt.Sprintf(`toml:"%s"`, tag)),
+	}})
+	wrapperTypes.Store(key, t)
+	return t
 }
 
 // goTypeAndValue returns a reflect.Type and a reflect.Value suitable for use as a
