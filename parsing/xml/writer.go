@@ -211,6 +211,8 @@ func (j *xmlWriter) toElement(key string, value *model.Value, top bool) (*xmlEle
 		}
 		if j.options.StripComments {
 			el.textComments = model.Comments{}
+		} else if !top {
+			el.Comments = withAttributeComments(el.Comments, kvs)
 		}
 
 		orderMeta, hasOrder := value.MetadataValue(xmlChildOrderKey)
@@ -269,6 +271,31 @@ func (j *xmlWriter) toElement(key string, value *model.Value, top bool) (*xmlEle
 	default:
 		return nil, fmt.Errorf("xml writer does not support value type: %s", value.Type())
 	}
+}
+
+// withAttributeComments returns the comments of an element with those of its
+// attributes, the "-" prefixed keys in kvs, added. A comment can't go within a
+// start tag, so they go before the element, apart from an inline comment,
+// which goes after the start tag if the element has none of its own.
+func withAttributeComments(c model.Comments, kvs []model.KeyValue) model.Comments {
+	for _, kv := range kvs {
+		if !strings.HasPrefix(kv.Key, "-") {
+			continue
+		}
+		ac := kv.Value.Comments()
+		if ac.IsEmpty() {
+			continue
+		}
+		c.Before = append(slices.Clone(c.Before), ac.Before...)
+		switch {
+		case c.Inline == "":
+			c.Inline = ac.Inline
+		case ac.Inline != "":
+			c.Before = append(c.Before, ac.Inline)
+		}
+		c.Before = append(c.Before, ac.After...)
+	}
+	return c
 }
 
 // extractAttrsAndText iterates kvs and extracts "-" prefixed attributes into

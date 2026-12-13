@@ -419,6 +419,40 @@ m: # m inline
 	}
 }
 
+// A comment can't go within a start tag, so the comments of attributes from
+// another format go before their element, and an inline comment after its
+// start tag if the element has none of its own.
+func TestXmlComments_Attributes(t *testing.T) {
+	tests := []struct {
+		name, doc, exp string
+	}{
+		{
+			name: "element with children",
+			doc:  "r:\n  # C1\n  -x: 1 # C2\n  b: 2\n",
+			exp:  "<!-- C1 -->\n<r x=\"1\"> <!-- C2 -->\n  <b>2</b>\n</r>\n",
+		},
+		{
+			name: "element with an inline comment of its own",
+			doc:  "r:\n  a: # a inline\n    -x: 1 # C2\n    # C3\n    -y: 2\n    b: 2\n",
+			exp:  "<r>\n  <!-- C2 -->\n  <!-- C3 -->\n  <a x=\"1\" y=\"2\"> <!-- a inline -->\n    <b>2</b>\n  </a>\n</r>\n",
+		},
+		{
+			name: "element holding only text",
+			doc:  "r:\n  a:\n    -x: 1 # C2\n    \"#text\": hi\n",
+			exp:  "<r>\n  <a x=\"1\">hi</a> <!-- C2 -->\n</r>\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := writeDoc(t, daselxml.XML, readDoc(t, yaml.YAML, tc.doc), false)
+			if diff := cmp.Diff(tc.exp, got); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+			assertXMLRoundTrip(t, got, false)
+		})
+	}
+}
+
 func TestXmlComments_ListInlineComment(t *testing.T) {
 	tests := []struct {
 		name, doc, exp string
