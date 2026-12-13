@@ -386,6 +386,39 @@ func TestXmlComments_AfterEndTag(t *testing.T) {
 	assertXMLRoundTrip(t, exp, false)
 }
 
+// Selecting part of a document writes the comments within it, but not the
+// comments around it.
+func TestXmlComments_Selected(t *testing.T) {
+	root := readDoc(t, yaml.YAML, `# the list
+l: # l inline
+    - 1 # one
+    - 2
+# after l
+# m head
+m: # m inline
+    # x head
+    x: 1 # x inline
+# after m
+
+# doc foot
+`)
+	tests := []struct {
+		name string
+		val  *model.Value
+		exp  string
+	}{
+		{"list", valueAt(t, root, "l"), "<root>1</root> <!-- one -->\n\n<root>2</root>\n"},
+		{"map", valueAt(t, root, "m"), "<!-- x head -->\n<x>1</x> <!-- x inline -->\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.exp, writeDoc(t, daselxml.XML, tc.val, false)); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestXmlComments_ListInlineComment(t *testing.T) {
 	tests := []struct {
 		name, doc, exp string

@@ -92,7 +92,9 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 		writer.Indent("", "  ")
 	}
 
-	element, err := j.toElement("root", value)
+	// The value's own comments are written around it only if it is a
+	// document, which the document's comments below do.
+	element, err := j.toElement("root", value, true)
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert to element: %w", err)
 	}
@@ -145,7 +147,10 @@ func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 	return outBytes, nil
 }
 
-func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, error) {
+// toElement returns the element for a value. top is true for the value given
+// to Write, whose own comments are left out, as they describe its entry in
+// the document it was selected from.
+func (j *xmlWriter) toElement(key string, value *model.Value, top bool) (*xmlElement, error) {
 	if !isValidXMLName(key) {
 		return nil, fmt.Errorf("key %q is not a valid XML element name", key)
 	}
@@ -158,7 +163,7 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		return nil
 	}
 	readComments := func() model.Comments {
-		if j.options.StripComments {
+		if j.options.StripComments || top {
 			return model.Comments{}
 		}
 		return value.Comments()
@@ -171,7 +176,7 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 		v, _ := value.MetadataValue(xmlInnerCommentsKey)
 		inner, _ := v.([]string)
 		after := value.Comments().After
-		if j.options.StripComments || len(inner) == 0 || len(inner) > len(after) || !slices.Equal(after[:len(inner)], inner) {
+		if j.options.StripComments || top || len(inner) == 0 || len(inner) > len(after) || !slices.Equal(after[:len(inner)], inner) {
 			return 0
 		}
 		return len(inner)
@@ -235,7 +240,7 @@ func (j *xmlWriter) toElement(key string, value *model.Value) (*xmlElement, erro
 			useChildrenOnly:        true,
 		}
 		if err := value.RangeSlice(func(i int, value *model.Value) error {
-			childEl, err := j.toElement(key, value)
+			childEl, err := j.toElement(key, value, false)
 			if err != nil {
 				return err
 			}
@@ -338,7 +343,7 @@ func (j *xmlWriter) buildChildrenOrdered(kvs []model.KeyValue, el *xmlElement, c
 				// Should not happen after bounds check; skip gracefully if model is inconsistent.
 				continue
 			}
-			childEl, childErr := j.toElement(name, item)
+			childEl, childErr := j.toElement(name, item, false)
 			if childErr != nil {
 				return fmt.Errorf("failed to convert child element %q to element: %w", name, childErr)
 			}
@@ -348,7 +353,7 @@ func (j *xmlWriter) buildChildrenOrdered(kvs []model.KeyValue, el *xmlElement, c
 				// Scalar value, can only be emitted once.
 				continue
 			}
-			childEl, childErr := j.toElement(name, childVal)
+			childEl, childErr := j.toElement(name, childVal, false)
 			if childErr != nil {
 				return fmt.Errorf("failed to convert child element %q to element: %w", name, childErr)
 			}
@@ -361,7 +366,7 @@ func (j *xmlWriter) buildChildrenOrdered(kvs []model.KeyValue, el *xmlElement, c
 		if strings.HasPrefix(kv.Key, "-") || kv.Key == "#text" || seen[kv.Key] {
 			continue
 		}
-		childEl, childErr := j.toElement(kv.Key, kv.Value)
+		childEl, childErr := j.toElement(kv.Key, kv.Value, false)
 		if childErr != nil {
 			return fmt.Errorf("failed to convert child element %q to element: %w", kv.Key, childErr)
 		}
@@ -378,7 +383,7 @@ func (j *xmlWriter) buildChildrenUnordered(kvs []model.KeyValue, el *xmlElement)
 		if strings.HasPrefix(kv.Key, "-") || kv.Key == "#text" {
 			continue
 		}
-		childEl, childErr := j.toElement(kv.Key, kv.Value)
+		childEl, childErr := j.toElement(kv.Key, kv.Value, false)
 		if childErr != nil {
 			return fmt.Errorf("failed to convert child element %q to element: %w", kv.Key, childErr)
 		}
