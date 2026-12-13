@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -59,17 +60,22 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 
 	blocks := make([]*hclwrite.Block, 0)
 	for _, kv := range kvs {
-		switch kv.Value.Type() {
-		case model.TypeMap:
+		// Only reachable for the document itself: a map with a key like this
+		// is written as an object rather than as a block.
+		if !hclsyntax.ValidIdentifier(kv.Key) {
+			return fmt.Errorf("hcl cannot represent top-level key %q: it must be a valid identifier", kv.Key)
+		}
+		switch {
+		case isBlockBody(kv.Value):
 			block, err := j.valueToBlock(kv.Key, previousLabels, kv.Value)
 			if err != nil {
 				return fmt.Errorf("failed to encode %q to hcl block: %w", kv.Key, err)
 			}
 			blocks = append(blocks, block)
-		case model.TypeSlice:
+		case kv.Value.IsSlice():
 			vals := make([]cty.Value, 0)
 
-			allMaps := true
+			allBlocks := true
 
 			if err := kv.Value.RangeSlice(func(_ int, value *model.Value) error {
 				ctyVal, err := j.valueToCty(value)
@@ -78,15 +84,15 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 				}
 				vals = append(vals, ctyVal)
 
-				if !value.IsMap() {
-					allMaps = false
+				if !isBlockBody(value) {
+					allBlocks = false
 				}
 				return nil
 			}); err != nil {
 				return fmt.Errorf("failed to encode %q: %w", kv.Key, err)
 			}
 
-			if allMaps {
+			if allBlocks {
 				if err := kv.Value.RangeSlice(func(_ int, value *model.Value) error {
 					block, err := j.valueToBlock(kv.Key, previousLabels, value)
 					if err != nil {
@@ -193,4 +199,24 @@ func (j *hclWriter) valueToBlock(key string, labels []string, v *model.Value) (*
 	}
 
 	return b, nil
+}
+
+// isBlockBody reports whether v can be written as the body of a block.
+// Its keys become attribute and block names, which must be identifiers.
+// A map with any other key is written as an object instead, where hclwrite
+// quotes the keys that need it.
+func isBlockBody(v *model.Value) bool {
+	if !v.IsMap() {
+		return false
+	}
+	keys, err := v.MapKeys()
+	if err != nil {
+		return false
+	}
+	for _, k := range keys {
+		if !hclsyntax.ValidIdentifier(k) {
+			return false
+		}
+	}
+	return true
 }
