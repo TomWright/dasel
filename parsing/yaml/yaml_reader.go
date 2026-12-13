@@ -36,6 +36,11 @@ var ErrYamlExpansionBudgetExceeded = errors.New("yaml expansion budget exceeded"
 // ErrYamlInvalidMergeValue is returned when the value of a merge key (<<) is not a map or a sequence of maps.
 var ErrYamlInvalidMergeValue = errors.New("yaml merge value must be a map or a sequence of maps")
 
+// ErrYamlDuplicateKey is returned when a mapping defines the same key twice.
+// The YAML 1.2 spec requires unique keys, and a reader that keeps the last one
+// silently drops the first (#270).
+var ErrYamlDuplicateKey = errors.New("yaml mapping key already defined")
+
 // ErrYamlDuplicateMergeKey is returned when a mapping has more than one merge key (<<).
 // Merging several maps is written as a sequence, as in <<: [*a, *b].
 var ErrYamlDuplicateMergeKey = errors.New("yaml mapping key \"<<\" already defined")
@@ -168,6 +173,9 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 	case yaml.MappingNode:
 		res := model.NewMapValue()
 		mergeLine := 0
+		// A merged key may be overridden by an explicit one, so only the keys
+		// written in this mapping are tracked.
+		seen := make(map[string]int, len(value.Content)/2)
 		for i := 0; i < len(value.Content); i += 2 {
 			key := value.Content[i]
 			val := value.Content[i+1]
@@ -206,6 +214,11 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 			if err != nil {
 				return fmt.Errorf("keys are expected to be strings: %w", err)
 			}
+
+			if line, ok := seen[keyStr]; ok {
+				return fmt.Errorf("%w %q at line %d (duplicate at line %d)", ErrYamlDuplicateKey, keyStr, line, key.Line)
+			}
+			seen[keyStr] = key.Line
 
 			if err := res.SetMapKey(keyStr, newVal.value); err != nil {
 				return err

@@ -1032,4 +1032,20 @@ bar:
 			t.Errorf("expected the error to contain %q, got %q", want, err)
 		}
 	})
+
+	t.Run("a duplicate key in a mapping is rejected", func(t *testing.T) {
+		r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		// The YAML 1.2 spec requires unique keys in a mapping (#270).
+		in := "key:\n  foo: \"bar\"\nkey:\n  foo: \"baz\"\n"
+		_, err = r.Read([]byte(in))
+		if !errors.Is(err, yaml.ErrYamlDuplicateKey) {
+			t.Fatalf("expected ErrYamlDuplicateKey, got %v", err)
+		}
+		if want := "at line 1 (duplicate at line 3)"; !strings.Contains(err.Error(), want) {
+			t.Errorf("expected the error to contain %q, got %q", want, err)
+		}
+	})
 }
