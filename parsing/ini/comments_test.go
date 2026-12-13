@@ -125,6 +125,19 @@ y = 1
 				"sp = \" padded \" ; sp\n",
 		},
 		{
+			name: "quoted key names",
+			in: "[s]\n" +
+				"; about ab\n" +
+				"\"a b\" = 1 ; ab\n" +
+				"`c=d` = 2 ; cd\n" +
+				"\"\"\"e`f\"\"\" = 3 ; ef\n",
+			out: "[s]\n" +
+				"; about ab\n" +
+				"a b       = 1 ; ab\n" +
+				"`c=d`     = 2 ; cd\n" +
+				"\"\"\"e`f\"\"\" = 3 ; ef\n",
+		},
+		{
 			name: "a comment after a section header, followed by a blank line",
 			in: `[s]
 ; about a

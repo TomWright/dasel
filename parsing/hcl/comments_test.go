@@ -89,6 +89,10 @@ item {
 item { # second item inline
   x = 2
 }
+m = {
+  # quoted head
+  "a b" = 1 # quoted inline
+}
 
 # doc foot
 `
@@ -110,6 +114,7 @@ item { # second item inline
 		{"web.ami", getPath(t, root, "resource", "aws_instance", "web", "ami"), model.Comments{Before: []string{"ami head"}}},
 		{"item[0]", getPath(t, root, "item", 0), model.Comments{}},
 		{"item[1]", getPath(t, root, "item", 1), model.Comments{Before: []string{"second item head"}, Inline: "second item inline"}},
+		{"quoted key", getPath(t, root, "m", "a b"), model.Comments{Before: []string{"quoted head"}, Inline: "quoted inline"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -193,6 +198,24 @@ a = 1 # a inline
 # block
 # comment
 b = 2 # b inline
+`,
+		},
+		{
+			// Attributes are written before blocks, and their comments go with them.
+			name: "a block before an attribute",
+			in: `# about b
+b {
+  x = 1 # x
+}
+# about a
+a = 1 # a
+`,
+			exp: `# about a
+a = 1 # a
+# about b
+b {
+  x = 1 # x
+}
 `,
 		},
 		{
