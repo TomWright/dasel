@@ -161,6 +161,99 @@ b: # list
 	})
 }
 
+// go-yaml doesn't write the line comment of a block style map or list at the
+// root, so a document's inline comment, such as one read from after an INI
+// [DEFAULT] header, goes on the line before it.
+func TestYamlComments_DocumentInlineComment(t *testing.T) {
+	list := model.NewSliceValue()
+	for _, i := range []int64{1, 2} {
+		if err := list.Append(model.NewIntValue(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := model.NewMapValue()
+	if err := m.SetMapKey("a", model.NewIntValue(1)); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		doc  *model.Value
+		exp  string
+	}{
+		{"map", m, "# about\n\na: 1\n"},
+		{"list", list, "# about\n\n- 1\n- 2\n"},
+		{"scalar", model.NewIntValue(5), "5 # about\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.doc.MarkAsDocument()
+			tc.doc.SetComments(model.Comments{Inline: "about"})
+			w, err := yaml.YAML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.Write(tc.doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.exp, string(out)); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Characters go-yaml reads as a line break or a byte order mark are written
+// as escapes in comments, so each comment is read back on its own line.
+func TestYamlComments_LineBreakCharacters(t *testing.T) {
+	for _, c := range []struct{ char, escape string }{
+		{"\u2028", `\u2028`},
+		{"\u2029", `\u2029`},
+		{"\ufeff", `\uFEFF`},
+	} {
+		t.Run(c.escape, func(t *testing.T) {
+			root := model.NewMapValue()
+			root.MarkAsDocument()
+			a := model.NewIntValue(1)
+			a.SetComments(model.Comments{Before: []string{"x" + c.char + "y"}, Inline: "i" + c.char + "j"})
+			if err := root.SetMapKey("a", a); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.SetMapKey("b", model.NewIntValue(2)); err != nil {
+				t.Fatal(err)
+			}
+			w, err := yaml.YAML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.Write(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exp := "# x" + c.escape + "y\na: 1 # i" + c.escape + "j\nb: 2\n"
+			if diff := cmp.Diff(exp, string(out)); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+			r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.Read(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := got.GetMapKey("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := model.Comments{Before: []string{"x" + c.escape + "y"}, Inline: "i" + c.escape + "j"}
+			if diff := cmp.Diff(want, v.Comments()); diff != "" {
+				t.Errorf("unexpected comments read back (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestYamlComments_MultiDocument(t *testing.T) {
 	t.Run("a comment also written further into the document", rwTestCase{
 		in: `kind: Service
@@ -467,6 +560,18 @@ replaced:
     y: 2
 `,
 	}.run)
+	t.Run("a merge key's inline comment when the first merged value has one", rwTestCase{
+		in: `m:
+    <<: # merge inline
+        x: 1 # x inline
+    y: 2
+`,
+		out: `m:
+    # merge inline
+    x: 1 # x inline
+    y: 2
+`,
+	}.run)
 	t.Run("comments on a merge key that sets no keys", rwTestCase{
 		in: `base: &base
     x: 1
@@ -612,6 +717,21 @@ func TestYamlComments_AfterNestedBlocks(t *testing.T) {
         image: redis:7
 `,
 	}.run)
+	t.Run("a comment less indented than the entry after it", rwTestCase{
+		in: `a:
+    b:
+        c: 1
+# comment
+    d: 2
+`,
+		out: `a:
+    b:
+        c: 1
+    # comment
+
+    d: 2
+`,
+	}.run)
 	t.Run("comments several levels out", rwTestCase{
 		in: `a:
     b:
@@ -739,6 +859,32 @@ b: 1
 b: 1
 `,
 	}.run)
+	t.Run("a double quoted value holding an escaped quote going on over a line starting with #", rwTestCase{
+		in: `a: "foo \"
+    # not a comment"
+# a comment
+---
+b: 1
+`,
+		out: `a: "foo \" # not a comment"
+# a comment
+---
+b: 1
+`,
+	}.run)
+	t.Run("a single quoted value holding a quote going on over a line starting with #", rwTestCase{
+		in: `a: 'foo ''
+    # not a comment'
+# a comment
+---
+b: 1
+`,
+		out: `a: 'foo '' # not a comment'
+# a comment
+---
+b: 1
+`,
+	}.run)
 	t.Run("the same comment twice", rwTestCase{
 		in: `a: 1
 # x
@@ -774,6 +920,70 @@ b: 1
 # foot
 `,
 	}.run)
+}
+
+// A string at the end of a document ending in more than one line break is
+// quoted when comments follow it, as go-yaml writes it as a block scalar with
+// a blank line before the comments, which would be read back as part of it.
+func TestYamlComments_KeptLineBreaks(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		// own are the comments of the value, doc those of the document.
+		own, doc model.Comments
+		exp      string
+	}{
+		{
+			name:  "a value of just a line break, followed by the document's comments",
+			value: "\n",
+			doc:   model.Comments{After: []string{"foot"}},
+			exp:   "a: \"\\n\"\n\n# foot\n",
+		},
+		{
+			name:  "a value followed by its own comments",
+			value: "x\n\n",
+			own:   model.Comments{After: []string{"a foot"}},
+			exp:   "a: \"x\\n\\n\"\n# a foot\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := model.NewMapValue()
+			root.MarkAsDocument()
+			root.SetComments(tc.doc)
+			a := model.NewStringValue(tc.value)
+			a.SetComments(tc.own)
+			if err := root.SetMapKey("a", a); err != nil {
+				t.Fatal(err)
+			}
+			w, err := yaml.YAML.NewWriter(parsing.DefaultWriterOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.Write(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.exp, string(out)); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+			r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.Read(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := got.GetMapKey("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s, err := v.StringValue(); err != nil || s != tc.value {
+				t.Errorf("expected %q to be read back, got %q", tc.value, s)
+			}
+		})
+	}
 }
 
 func TestYamlComments_EmptyAnchoredValues(t *testing.T) {
