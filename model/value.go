@@ -50,9 +50,9 @@ type Value struct {
 	Metadata map[string]any
 
 	setFn func(*Value) error
-	// reads are the entries of maps and slices the value was most recently
-	// read from, whether or not it is stored as a *Value. See readFrom.
-	reads *readLog
+	// track records the entry the value was read from, if it was read from a
+	// tracked value. See Tracked.
+	track *tracking
 }
 
 // String returns the value as a formatted string, along with type info.

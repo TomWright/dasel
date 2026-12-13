@@ -56,6 +56,18 @@ func TestDel(t *testing.T) {
 		stdout: []byte("name: a\n---\nname: b\n"),
 	}))
 
+	t.Run("yaml with several documents, selected from the root", runTest(testCase{
+		args:   []string{"-i", "yaml", "del($root.tmp)"},
+		in:     []byte("name: a\ntmp: 1\n---\nname: b\ntmp: 2\n"),
+		stdout: []byte("name: a\n---\nname: b\n"),
+	}))
+
+	t.Run("yaml with several documents, chained call selecting from the root", runTest(testCase{
+		args:   []string{"-i", "yaml", "--root", "a.del($root.a.x)"},
+		in:     []byte("a:\n  x: 1\n  y: 1\n---\na:\n  x: 2\n  y: 2\n"),
+		stdout: []byte("a:\n    y: 1\n---\na:\n    y: 2\n"),
+	}))
+
 	t.Run("toml table key and array of tables item", runTest(testCase{
 		args: []string{"-i", "toml", "del(server.debug, users[0])"},
 		in: []byte(`title = "x"

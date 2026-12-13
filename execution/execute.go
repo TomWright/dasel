@@ -65,7 +65,7 @@ func ExecuteAST(ctx context.Context, expr ast.Expr, value *model.Value, options 
 	res.MarkAsBranch()
 
 	if err := value.RangeSlice(func(i int, v *model.Value) error {
-		r, err := executor(ctx, options, v)
+		r, err := executor(withBranchItem(ctx, value, v), options, v)
 		if err != nil {
 			return err
 		}
@@ -78,6 +78,21 @@ func ExecuteAST(ctx context.Context, expr ast.Expr, value *model.Value, options 
 	}
 
 	return res, nil
+}
+
+type branchItemKey struct {
+	branch *model.Value
+}
+
+// withBranchItem returns a context recording the item of the branch being executed.
+func withBranchItem(ctx context.Context, branch *model.Value, item *model.Value) context.Context {
+	return context.WithValue(ctx, branchItemKey{branch: branch}, item)
+}
+
+// branchItem returns the item of the branch being executed, if any.
+func branchItem(ctx context.Context, branch *model.Value) (*model.Value, bool) {
+	item, ok := ctx.Value(branchItemKey{branch: branch}).(*model.Value)
+	return item, ok
 }
 
 var unstableAstTypes = []reflect.Type{

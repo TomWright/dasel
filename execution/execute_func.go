@@ -11,76 +11,73 @@ import (
 )
 
 // prepareArgs evaluates the arguments of a function call.
-// If selecting is true, it also returns the values each argument selected,
-// along with the entries they were read from, recorded before the next
-// argument is evaluated.
-func prepareArgs(ctx context.Context, opts *Options, data *model.Value, argsE ast.Expressions, selecting bool) (model.Values, [][]model.Selection, error) {
+// If track is true, they are evaluated against tracked values, so that each
+// value read from the data records the entry it was read from.
+func prepareArgs(ctx context.Context, opts *Options, data *model.Value, argsE ast.Expressions, track bool) (model.Values, error) {
+	if track {
+		defer trackReads(ctx, opts)()
+		data = data.Tracked()
+	}
 	args := make(model.Values, 0)
-	var selections [][]model.Selection
 	for i, arg := range argsE {
-		var mark model.ReadMark
-		if selecting {
-			mark = model.MarkReads()
-		}
 		res, err := ExecuteAST(ctx, arg, data, opts)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error evaluating argument %d: %w", i, err)
+			return nil, fmt.Errorf("error evaluating argument %d: %w", i, err)
 		}
 
 		argVals, err := prepareSpreadValues(res)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error handling spread values: %w", err)
-		}
-
-		if selecting {
-			var selected []model.Selection
-			for _, v := range argVals {
-				s, err := model.SelectSince(mark, v)
-				if err != nil {
-					return nil, nil, fmt.Errorf("error selecting argument %d: %w", i, err)
-				}
-				selected = append(selected, s...)
-			}
-			selections = append(selections, selected)
+			return nil, fmt.Errorf("error handling spread values: %w", err)
 		}
 
 		args = append(args, argVals...)
 	}
-	return args, selections, nil
+	return args, nil
 }
 
-// selectingFuncs are functions whose arguments select values to change. A
-// value held by more than one entry, e.g. after being assigned to another key,
-// is changed in the entry it was selected from, which must be recorded before
-// the next argument is evaluated, as that can read the same value from
-// another entry.
-var selectingFuncs = []string{
+// trackingFuncs are functions whose arguments select values to change. They
+// are evaluated against tracked values, so that a value held by more than one
+// entry, e.g. after being assigned to another key, is changed in the entry it
+// was selected from. See model.Value.Tracked.
+var trackingFuncs = []string{
 	"del",
 }
 
-type selectionsCtxKey struct{}
-
-// withSelections returns a context holding the values selected by the arguments of a function call.
-func withSelections(ctx context.Context, selections [][]model.Selection) context.Context {
-	return context.WithValue(ctx, selectionsCtxKey{}, selections)
+// trackReads makes $root tracked while the arguments of a function in
+// trackingFuncs are evaluated, and returns a function that undoes it.
+// If $root holds several documents, such as a multi-document YAML file, the
+// function is called once for each, and $root is the document it is called on.
+func trackReads(ctx context.Context, opts *Options) func() {
+	this, hadThis := opts.Vars["this"]
+	root, hadRoot := opts.Vars["root"]
+	if hadRoot {
+		trackedRoot := root
+		if doc, ok := branchItem(ctx, root); ok && root.IsBranch() {
+			trackedRoot = doc
+		}
+		opts.Vars["root"] = trackedRoot.Tracked()
+	}
+	return func() {
+		restoreVar(opts, "this", this, hadThis)
+		restoreVar(opts, "root", root, hadRoot)
+	}
 }
 
-// selectionsFrom returns the values selected by the arguments of a function
-// call, if the function is one of selectingFuncs.
-func selectionsFrom(ctx context.Context) ([][]model.Selection, bool) {
-	s, ok := ctx.Value(selectionsCtxKey{}).([][]model.Selection)
-	return s, ok
+// restoreVar sets a variable back to the value it had, or removes it if it had none.
+func restoreVar(opts *Options, name string, val *model.Value, had bool) {
+	if had {
+		opts.Vars[name] = val
+		return
+	}
+	delete(opts.Vars, name)
 }
 
-func callFnExecutor(f FuncFn, argsE ast.Expressions, selecting bool) (expressionExecutor, error) {
+func callFnExecutor(f FuncFn, argsE ast.Expressions, track bool) (expressionExecutor, error) {
 	return func(ctx context.Context, options *Options, data *model.Value) (*model.Value, error) {
 		ctx = WithExecutorID(ctx, "callFnExpr")
-		args, selections, err := prepareArgs(ctx, options, data, argsE, selecting)
+		args, err := prepareArgs(ctx, options, data, argsE, track)
 		if err != nil {
 			return nil, fmt.Errorf("error preparing arguments: %w", err)
-		}
-		if selecting {
-			ctx = withSelections(ctx, selections)
 		}
 
 		res, err := f(ctx, data, args)
@@ -101,7 +98,7 @@ func callExprExecutor(options *Options, e ast.CallExpr) (expressionExecutor, err
 		return nil, errors.New("unstable function are not enabled. to enable them use --unstable")
 	}
 	if f, ok := options.Funcs.Get(e.Function); ok {
-		res, err := callFnExecutor(f, e.Args, slices.Contains(selectingFuncs, e.Function))
+		res, err := callFnExecutor(f, e.Args, slices.Contains(trackingFuncs, e.Function))
 		if err != nil {
 			return nil, fmt.Errorf("error executing function %q: %w", e.Function, err)
 		}
