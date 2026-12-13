@@ -20,13 +20,16 @@ func (v *Value) IsNull() bool {
 	return v.UnpackKinds(reflect.Pointer, reflect.Interface).isNull()
 }
 
+// isNull returns true if the value is a nil chan, func, map, pointer,
+// interface or slice. It is checked directly rather than by unpacking the
+// value, as that makes an error for every other value.
 func (v *Value) isNull() bool {
-	// This logic can be cleaned up.
-	unpacked, err := v.UnpackUntilKinds(reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.UnsafePointer, reflect.Interface, reflect.Slice)
-	if err != nil {
+	switch v.value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.UnsafePointer, reflect.Interface, reflect.Slice:
+		return v.value.IsNil()
+	default:
 		return false
 	}
-	return unpacked.value.IsNil()
 }
 
 // NewStringValue creates a new Value with a string value.
