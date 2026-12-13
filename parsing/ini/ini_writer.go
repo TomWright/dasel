@@ -240,6 +240,9 @@ func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error
 	}
 
 	if len(c.After) > 0 {
+		// They follow any comments after the last key with no blank line
+		// between, which would make them come before the next section.
+		w.pendingBlank = false
 		w.commentLines(c.After)
 		w.pendingBlank = true
 	}

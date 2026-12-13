@@ -284,6 +284,32 @@ y = 2
 		}
 	})
 
+	t.Run("comments after a table and after its last value", func(t *testing.T) {
+		in := `s:
+  k: v
+  # kA
+# sA
+
+t:
+  x: 1
+`
+		got := convert(t, yaml.YAML, toml.TOML, in)
+		exp := `[s]
+k = 'v'
+# kA
+# sA
+
+[t]
+x = 1
+`
+		if diff := cmp.Diff(exp, got); diff != "" {
+			t.Errorf("unexpected output (-want +got):\n%s", diff)
+		}
+		if again := convert(t, toml.TOML, toml.TOML, got); again != got {
+			t.Errorf("output changed when read back (-first +second):\n%s", cmp.Diff(got, again))
+		}
+	})
+
 	t.Run("comments of null values are kept where they were", func(t *testing.T) {
 		in := `a: 1
 # about b

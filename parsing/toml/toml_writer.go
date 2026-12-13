@@ -211,6 +211,11 @@ func (e *tomlEncoder) writeTableBody(path []string, m *model.Value, after []stri
 			return fmt.Errorf("error writing key %q: %w", kv.Key, err)
 		}
 	}
+	// The comments after the table follow any after its last value with no
+	// blank line between, which would make them come before what follows.
+	if len(after) > 0 {
+		e.pendingBlank = false
+	}
 	e.after(after)
 	for _, kv := range tables {
 		tablePath := append(slices.Clone(path), kv.Key)

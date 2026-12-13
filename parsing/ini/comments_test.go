@@ -330,6 +330,42 @@ z = 3
 	})
 }
 
+// Comments after a section and after its last key, such as from a nested map
+// in YAML, are written together, so they stay after the section when read
+// back rather than moving to the next one.
+func TestIniComments_AfterSectionAndLastKey(t *testing.T) {
+	root, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := root.Read([]byte(`s:
+  k: v
+  # kA
+# sA
+
+t:
+  x: 1
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := `[s]
+k = v
+; kA
+; sA
+
+[t]
+x = 1
+`
+	got := writeINI(t, v)
+	if diff := cmp.Diff(exp, got); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
+	}
+	if again := writeINI(t, readINI(t, got)); again != got {
+		t.Errorf("output changed when read back (-first +second):\n%s", cmp.Diff(got, again))
+	}
+}
+
 func TestIniComments_ChildSections(t *testing.T) {
 	// A child section is also read within its parent, and written there as a
 	// section of its own. Its comments stay with the section itself, so they
