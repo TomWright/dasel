@@ -366,6 +366,72 @@ x = 1
 	}
 }
 
+// A DEFAULT map from another format is the default section, whose comments
+// are written where the document's are.
+func TestIniComments_DefaultSectionFromYAML(t *testing.T) {
+	tests := []struct {
+		name, in, exp string
+	}{
+		{
+			name: "with keys",
+			in: `# C1
+DEFAULT: # C2
+  x: 1 # C3
+# C4
+
+s:
+  y: 2
+`,
+			exp: `; C1
+
+[DEFAULT] ; C2
+x = 1 ; C3
+; C4
+
+[s]
+y = 2
+`,
+		},
+		{
+			name: "with no keys",
+			in: `# C1
+DEFAULT: {} # C2
+# C4
+
+s:
+  y: 2
+`,
+			exp: `; C1
+; C4
+
+[DEFAULT] ; C2
+
+[s]
+y = 2
+`,
+		},
+	}
+	r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := r.Read([]byte(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := writeINI(t, v)
+			if diff := cmp.Diff(tc.exp, got); diff != "" {
+				t.Errorf("unexpected output (-want +got):\n%s", diff)
+			}
+			if again := writeINI(t, readINI(t, got)); again != got {
+				t.Errorf("output changed when read back (-first +second):\n%s", cmp.Diff(got, again))
+			}
+		})
+	}
+}
+
 func TestIniComments_ChildSections(t *testing.T) {
 	// A child section is also read within its parent, and written there as a
 	// section of its own. Its comments stay with the section itself, so they

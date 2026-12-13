@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -40,7 +41,12 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 
 	w := &iniOutput{comments: !j.options.Compact && !j.options.StripComments}
 	doc := value.DocumentComments()
-	if !w.comments {
+	// def holds the comments written with the default section: the inline
+	// comment on its header and the comments after its keys.
+	var def model.Comments
+	if w.comments {
+		doc, def = defaultSectionComments(value, doc, len(sections[0].keys) > 0)
+	} else {
 		doc = model.Comments{}
 	}
 	if len(doc.Before) > 0 {
@@ -48,7 +54,7 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		w.pendingBlank = true
 	}
 	for i, sec := range sections {
-		if err := w.section(sec, i == 0, doc.Inline); err != nil {
+		if err := w.section(sec, i == 0, def); err != nil {
 			return nil, err
 		}
 	}
@@ -58,6 +64,38 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 	}
 
 	return w.buf.Bytes(), nil
+}
+
+// defaultSectionComments returns the comments of the document whose value is
+// v, given its own comments doc, along with those to write with its default
+// section. The comments around a map under a DEFAULT key, such as one read
+// from another format, are the default section's, which in INI are the
+// document's. Those after it are written after the default section's keys,
+// if hasKeys, or else with the comments at the start of the document.
+func defaultSectionComments(v *model.Value, doc model.Comments, hasKeys bool) (model.Comments, model.Comments) {
+	def := model.Comments{Inline: doc.Inline}
+	doc.Inline = ""
+	m, err := v.GetMapKey(ini.DefaultSection)
+	if err != nil || !m.IsMap() {
+		return doc, def
+	}
+	c := m.Comments()
+	if c.IsEmpty() {
+		return doc, def
+	}
+	doc.Before = append(slices.Clone(doc.Before), c.Before...)
+	switch {
+	case def.Inline == "":
+		def.Inline = c.Inline
+	case c.Inline != "":
+		doc.Before = append(doc.Before, c.Inline)
+	}
+	if hasKeys {
+		def.After = c.After
+	} else {
+		doc.Before = append(doc.Before, c.After...)
+	}
+	return doc, def
 }
 
 // iniSection is a section to write, with its keys in order.
@@ -180,17 +218,18 @@ func withInlineComment(s string, comment string) string {
 }
 
 // section writes a section. The default section is written first, with no
-// header unless docInline, the inline comment of the document, which is the
-// comment on its header, must be written.
-func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error {
+// header unless def.Inline, the inline comment of the document, which is the
+// comment on its header, must be written. def.After is written after its keys.
+func (w *iniOutput) section(sec *iniSection, first bool, def model.Comments) error {
 	var c model.Comments
 	if sec.name == ini.DefaultSection && first {
-		// The comments around the default section are the document's,
+		// The comments before the default section are the document's,
 		// which are written separately.
-		if docInline != "" && !strings.Contains(docInline, "]") {
-			w.line(withInlineComment("["+sec.name+"]", docInline))
-		} else if docInline != "" {
-			w.commentLines([]string{docInline})
+		c.After = def.After
+		if def.Inline != "" && !strings.Contains(def.Inline, "]") {
+			w.line(withInlineComment("["+sec.name+"]", def.Inline))
+		} else if def.Inline != "" {
+			w.commentLines([]string{def.Inline})
 		}
 		if len(sec.keys) == 0 {
 			return nil
