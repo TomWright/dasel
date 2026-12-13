@@ -152,13 +152,13 @@ func (g *generator) writeNode(node *Node, depth int) error {
 
 	// Type annotation
 	if node.Type != "" {
-		if _, err := fmt.Fprintf(g.w, "(%s)", quoteIdentifier(node.Type)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "(%s)", g.quoteIdentifier(node.Type)); err != nil {
 			return err
 		}
 	}
 
 	// Node name
-	if _, err := fmt.Fprint(g.w, quoteIdentifier(node.Name)); err != nil {
+	if _, err := fmt.Fprint(g.w, g.quoteIdentifier(node.Name)); err != nil {
 		return err
 	}
 
@@ -177,7 +177,7 @@ func (g *generator) writeNode(node *Node, depth int) error {
 		if _, err := fmt.Fprint(g.w, " "); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(g.w, "%s=", quoteIdentifier(prop.Key)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "%s=", g.quoteIdentifier(prop.Key)); err != nil {
 			return err
 		}
 		if err := g.writeValue(prop.Value); err != nil {
@@ -231,7 +231,7 @@ func (g *generator) writeNode(node *Node, depth int) error {
 
 func (g *generator) writeValue(v *Value) error {
 	if v.Type != "" {
-		if _, err := fmt.Fprintf(g.w, "(%s)", quoteIdentifier(v.Type)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "(%s)", g.quoteIdentifier(v.Type)); err != nil {
 			return err
 		}
 	}
@@ -315,36 +315,59 @@ func (g *generator) writeNewline() error {
 }
 
 // quoteIdentifier returns a bare identifier if possible, otherwise quotes it.
-func quoteIdentifier(s string) string {
-	if s == "" {
-		return `""`
-	}
-	if canBeBareIdent(s) {
+func (g *generator) quoteIdentifier(s string) string {
+	if canBeBareIdent(s, g.opts.Version) {
 		return s
 	}
 	return quoteString(s)
 }
 
-// canBeBareIdent returns true if s is a valid bare KDL identifier.
-func canBeBareIdent(s string) bool {
+// canBeBareIdent returns true if s is a valid bare identifier in the given
+// version of KDL, which is read back as the same identifier.
+func canBeBareIdent(s string, version Version) bool {
 	if s == "" {
 		return false
 	}
 	runes := []rune(s)
-	if !isIdentStart(runes[0]) {
-		return false
-	}
-	for _, r := range runes[1:] {
+	for _, r := range runes {
 		if !isIdentChar(r) {
 			return false
 		}
+		// Version 2 doesn't allow # in identifiers, nor some characters
+		// that change the direction of text.
+		if version != Version1 && (r == '#' || isDisallowedCodePoint(r)) {
+			return false
+		}
 	}
-	// Disallow v1 keywords as bare identifiers (they'd be misinterpreted)
+	// A # at the start starts a keyword or raw string in either version, as
+	// does r# in version 1.
+	if runes[0] == '#' || strings.HasPrefix(s, "r#") {
+		return false
+	}
+	// A digit, or a sign followed by one, starts a number. In version 2 so
+	// does a dot followed by a digit, after an optional sign.
+	rest := runes
+	if rest[0] == '+' || rest[0] == '-' {
+		rest = rest[1:]
+	}
+	if len(rest) > 0 && isDigit(rest[0]) {
+		return false
+	}
+	if version != Version1 && len(rest) > 1 && rest[0] == '.' && isDigit(rest[1]) {
+		return false
+	}
+	// Keywords are read as values rather than identifiers.
 	switch s {
 	case "true", "false", "null", "inf", "-inf", "nan":
 		return false
 	}
 	return true
+}
+
+// isDisallowedCodePoint returns true for the characters version 2 of KDL
+// doesn't allow in a document outside an escape, that isIdentChar allows.
+func isDisallowedCodePoint(r rune) bool {
+	return (r >= 0x200E && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0xFEFF
 }
 
 // quoteString returns a properly escaped KDL quoted string.

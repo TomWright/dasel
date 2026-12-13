@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -151,6 +152,70 @@ func TestGenerator_QuotedNodeName(t *testing.T) {
 	}
 	if strings.TrimSpace(result) != `"my node"` {
 		t.Errorf("expected quoted name, got %q", strings.TrimSpace(result))
+	}
+}
+
+// Names that aren't valid bare identifiers in the version written are quoted,
+// and every name is read back as it was.
+func TestGenerator_IdentifierQuoting(t *testing.T) {
+	tests := []struct {
+		name   string
+		v2, v1 string
+	}{
+		{name: "node", v2: `node`, v1: `node`},
+		{name: "#text", v2: `"#text"`, v1: `"#text"`},
+		{name: "a#b", v2: `"a#b"`, v1: `a#b`},
+		{name: "r#x", v2: `"r#x"`, v1: `"r#x"`},
+		{name: "5a", v2: `"5a"`, v1: `"5a"`},
+		{name: "-5", v2: `"-5"`, v1: `"-5"`},
+		{name: ".5", v2: `".5"`, v1: `.5`},
+		{name: "+.5", v2: `"+.5"`, v1: `+.5`},
+		{name: "-.5", v2: `"-.5"`, v1: `-.5`},
+		{name: ".a", v2: `.a`, v1: `.a`},
+		{name: "a.5", v2: `a.5`, v1: `a.5`},
+		{name: "-", v2: `-`, v1: `-`},
+		{name: "-a", v2: `-a`, v1: `-a`},
+		{name: "true", v2: `"true"`, v1: `"true"`},
+		{name: "null", v2: `"null"`, v1: `"null"`},
+		{name: "-inf", v2: `"-inf"`, v1: `"-inf"`},
+		{name: "nan", v2: `"nan"`, v1: `"nan"`},
+		{name: "a\u200eb", v2: "\"a\u200eb\"", v1: "a\u200eb"},
+		{name: "a b", v2: `"a b"`, v1: `"a b"`},
+	}
+	for _, tc := range tests {
+		for _, version := range []Version{Version2, Version1} {
+			exp := tc.v2
+			if version == Version1 {
+				exp = tc.v1
+			}
+			t.Run(fmt.Sprintf("%q v%d", tc.name, version), func(t *testing.T) {
+				opts := DefaultGenerateOptions()
+				opts.Version = version
+				doc := &Document{Nodes: []*Node{{
+					Name:       tc.name,
+					Type:       tc.name,
+					Properties: []*Property{{Key: tc.name, Value: &Value{Value: int64(1)}}},
+				}}}
+				got, err := GenerateString(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := fmt.Sprintf("(%s)%s %s=1\n", exp, exp, exp); got != want {
+					t.Errorf("expected %q, got %q", want, got)
+				}
+				parsed, err := Parse(got)
+				if err != nil {
+					t.Fatalf("parse %q: %v", got, err)
+				}
+				if len(parsed.Nodes) != 1 || len(parsed.Nodes[0].Properties) != 1 {
+					t.Fatalf("unexpected document read from %q", got)
+				}
+				n := parsed.Nodes[0]
+				if n.Name != tc.name || n.Type != tc.name || n.Properties[0].Key != tc.name {
+					t.Errorf("read %q back as name %q, type %q and key %q", got, n.Name, n.Type, n.Properties[0].Key)
+				}
+			})
+		}
 	}
 }
 

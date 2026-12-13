@@ -8,6 +8,7 @@ import (
 	"github.com/tomwright/dasel/v3/parsing"
 	"github.com/tomwright/dasel/v3/parsing/json"
 	"github.com/tomwright/dasel/v3/parsing/kdl"
+	"github.com/tomwright/dasel/v3/parsing/xml"
 	"github.com/tomwright/dasel/v3/parsing/yaml"
 )
 
@@ -438,6 +439,33 @@ active #true`)
 	assertModelString(t, val3, "name", "Bob")
 	assertModelInt(t, val3, "age", 76)
 	assertModelBool(t, val3, "active", true)
+}
+
+// An XML element's text with a comment is written to KDL as a child node
+// named #text, which must be quoted to be read back with the same name.
+func TestRoundTrip_XMLToKDLToXML(t *testing.T) {
+	xmlInput := []byte("<r><a>t<!-- C1 --></a></r>")
+	val, err := mustReader(t, xml.XML).Read(xmlInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kdlOutput, err := mustWriter(t, kdl.KDL).Write(val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, string(kdlOutput), `"#text" "t" // C1`)
+
+	val2, err := mustReader(t, kdl.KDL).Read(kdlOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	xmlOutput, err := mustWriter(t, xml.XML).Write(val2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exp := "<r>\n  <a>t<!-- C1 --></a>\n</r>\n"; string(xmlOutput) != exp {
+		t.Errorf("expected %q, got %q", exp, string(xmlOutput))
+	}
 }
 
 func TestRoundTrip_JSONToKDLToJSON(t *testing.T) {
