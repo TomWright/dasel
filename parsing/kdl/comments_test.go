@@ -182,6 +182,29 @@ a {
 `,
 		},
 		{
+			name: "comment after the closing brace of a node",
+			in: `a {
+  x 1 // x
+} // end a
+c { // start c
+  y 1 // y
+} // end c
+b 2
+`,
+			exp: `a {
+  x 1 // x
+}
+// end a
+
+c { // start c
+  y 1 // y
+}
+// end c
+
+b 2
+`,
+		},
+		{
 			name: "inline comment after a multi-line string",
 			in: `a """
     x

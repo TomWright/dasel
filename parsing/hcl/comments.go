@@ -72,8 +72,12 @@ func exprEntry(val *model.Value, rng hcl.Range, expr hclsyntax.Expression) parsi
 		if !val.IsSlice() {
 			break
 		}
-		// A comment after the opening bracket is the list's inline comment.
-		e.InlineLine = expr.OpenRange.Start.Line
+		// A comment after the opening bracket is the list's inline comment,
+		// if the bracket ends its line. Otherwise it is the comment at the
+		// end of the list's last line, which is where it is written.
+		if len(expr.Exprs) == 0 || expr.Exprs[0].Range().Start.Line > expr.OpenRange.Start.Line {
+			e.InlineLine = expr.OpenRange.Start.Line
+		}
 		items := make([]parsing.SourceEntry, 0, len(expr.Exprs))
 		for i, itemExpr := range expr.Exprs {
 			item, err := val.GetSliceIndex(i)
@@ -89,7 +93,9 @@ func exprEntry(val *model.Value, rng hcl.Range, expr hclsyntax.Expression) parsi
 		if !val.IsMap() {
 			break
 		}
-		e.InlineLine = expr.OpenRange.Start.Line
+		if len(expr.Items) == 0 || expr.Items[0].KeyExpr.Range().Start.Line > expr.OpenRange.Start.Line {
+			e.InlineLine = expr.OpenRange.Start.Line
+		}
 		items := make([]parsing.SourceEntry, 0, len(expr.Items))
 		for _, item := range expr.Items {
 			key, ok := objectKey(item.KeyExpr)

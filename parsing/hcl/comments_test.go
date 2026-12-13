@@ -224,6 +224,43 @@ a {
 `,
 		},
 		{
+			name: "comment after the closing brace of a block",
+			in: `a {
+  x = 1
+} # end a
+c { # start c
+  y = 1
+} # end c
+b = 2
+`,
+			exp: `b = 2
+a {
+  x = 1
+}
+# end a
+
+c { # start c
+  y = 1
+}
+# end c
+`,
+		},
+		{
+			name: "comment after the closing bracket of a list",
+			in: `l = [ # l inline
+  1, # one
+] # end l
+b = 2
+`,
+			exp: `l = [ # l inline
+  1,  # one
+]
+# end l
+
+b = 2
+`,
+		},
+		{
 			// Attributes are written before blocks, and their comments go with them.
 			name: "a block before an attribute",
 			in: `# about b

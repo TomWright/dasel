@@ -347,7 +347,9 @@ type SourceEntry struct {
 // nil otherwise.
 //
 // A comment after an entry on the same line is its inline comment, as is a
-// comment after the opening bracket of the container before any entry.
+// comment after the opening bracket of the container before any entry. A
+// comment after the closing bracket of an entry whose inline comment goes on
+// an earlier line, such as after its opening bracket, comes after the entry.
 // Full-line comments are placed by a CommentCollector.
 func AttachSourceComments(entries []SourceEntry, comments []SourceComment, container *model.Value, doc *model.Value, openLine int) {
 	if len(comments) == 0 {
@@ -398,7 +400,14 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 			return
 		}
 		if c.Inline && (next == nil || next.Start.Line > c.endLine()) {
-			if prev != nil && (c.Pos.Line == prev.End.Line || c.Pos.Line == prev.InlineLine) && prev.Value.Comments().Inline == "" {
+			// A comment after the closing bracket or tag of an entry written
+			// over several lines comes after the entry. As its inline
+			// comment, it would be written on the line the entry starts on.
+			if prev != nil && c.Pos.Line == prev.End.Line && prev.InlineLine != prev.End.Line {
+				AddCommentsAfter(prev.Value, c.Lines)
+				return
+			}
+			if prev != nil && c.Pos.Line == prev.InlineLine && prev.Value.Comments().Inline == "" {
 				SetInlineComment(prev.Value, strings.Join(c.Lines, " "))
 				return
 			}

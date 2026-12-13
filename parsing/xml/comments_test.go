@@ -348,6 +348,44 @@ func TestXmlComments_SingleLine(t *testing.T) {
 	})
 }
 
+// A comment after the end tag of an element with children comes after it,
+// rather than moving to its start tag or to the next element.
+func TestXmlComments_AfterEndTag(t *testing.T) {
+	doc := `<r>
+  <a>
+    <x>1</x>
+  </a> <!-- end a -->
+  <b> <!-- start b -->
+    <y>2</y>
+  </b> <!-- end b -->
+  <c>3</c>
+</r>
+`
+	root := readDoc(t, daselxml.XML, doc)
+	assertCommentsAt(t, root, model.Comments{After: []string{"end a"}}, "r", "a")
+	assertCommentsAt(t, root, model.Comments{Inline: "start b", After: []string{"end b"}}, "r", "b")
+	assertCommentsAt(t, root, model.Comments{}, "r", "c")
+
+	exp := `<r>
+  <a>
+    <x>1</x>
+  </a>
+  <!-- end a -->
+
+  <b> <!-- start b -->
+    <y>2</y>
+  </b>
+  <!-- end b -->
+
+  <c>3</c>
+</r>
+`
+	if diff := cmp.Diff(exp, writeDoc(t, daselxml.XML, root, false)); diff != "" {
+		t.Errorf("unexpected output (-want +got):\n%s", diff)
+	}
+	assertXMLRoundTrip(t, exp, false)
+}
+
 func TestXmlComments_ListInlineComment(t *testing.T) {
 	tests := []struct {
 		name, doc, exp string
