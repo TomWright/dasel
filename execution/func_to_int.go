@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"strconv"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -21,6 +22,11 @@ var FuncToInt = NewFunc(
 
 			i, err := strconv.ParseInt(stringValue, 0, 64)
 			if err != nil {
+				// An integer string beyond int64 converts to an
+				// arbitrary-precision int, as in the JSON reader.
+				if bigNum, ok := new(big.Int).SetString(stringValue, 0); ok {
+					return model.NewBigIntValue(bigNum), nil
+				}
 				return nil, err
 			}
 

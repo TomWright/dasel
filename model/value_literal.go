@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+	"math/big"
 	"reflect"
 	"slices"
 	"unicode/utf8"
@@ -116,8 +118,79 @@ func NewIntValue(x int64) *Value {
 	return NewValue(res)
 }
 
+// NewBigIntValue creates a new Value with an arbitrary-precision integer
+// value. It is used for integers that do not fit in an int64; the value is
+// still an int (TypeInt), but IntValue will fail for it with ErrIntOverflow.
+func NewBigIntValue(x *big.Int) *Value {
+	res := newPtr()
+	res.Elem().Set(reflect.ValueOf(x))
+	return NewValue(res)
+}
+
+// BigIntValue returns the arbitrary-precision integer held by the Value and
+// true if the Value holds one created with NewBigIntValue. The returned
+// *big.Int is the stored value itself, not a copy, so it must not be mutated.
+func (v *Value) BigIntValue() (*big.Int, bool) {
+	return v.asBigInt()
+}
+
+func (v *Value) asBigInt() (*big.Int, bool) {
+	val := v
+	for val.isDaselValue() {
+		inner, err := val.daselValue()
+		if err != nil {
+			return nil, false
+		}
+		val = inner
+	}
+
+	res := val.value
+	for res.IsValid() {
+		if bi, ok := res.Interface().(*big.Int); ok && bi != nil {
+			return bi, true
+		}
+		if res.Type() == reflect.TypeFor[big.Int]() {
+			if res.CanAddr() {
+				return res.Addr().Interface().(*big.Int), true
+			}
+			bi := res.Interface().(big.Int)
+			return &bi, true
+		}
+		if res.Kind() == reflect.Interface && !res.IsNil() {
+			res = res.Elem()
+			continue
+		}
+		if res.Kind() == reflect.Pointer && !res.IsNil() {
+			res = res.Elem()
+			continue
+		}
+		break
+	}
+
+	return nil, false
+}
+
+// toBigInt returns the value as a *big.Int if it is an int (including an
+// arbitrary-precision one), reporting false for any other type.
+func (v *Value) toBigInt() (*big.Int, bool) {
+	if bi, ok := v.asBigInt(); ok {
+		return new(big.Int).Set(bi), true
+	}
+	if v.IsInt() {
+		i, err := v.IntValue()
+		if err != nil {
+			return nil, false
+		}
+		return big.NewInt(i), true
+	}
+	return nil, false
+}
+
 // IsInt returns true if the value is an int.
 func (v *Value) IsInt() bool {
+	if _, ok := v.asBigInt(); ok {
+		return true
+	}
 	return slices.Contains([]reflect.Kind{reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64}, v.unpackKindsValue(reflect.Pointer, reflect.Interface).Kind())
 }
 
@@ -125,8 +198,16 @@ func (v *Value) isInt() bool {
 	return slices.Contains([]reflect.Kind{reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64}, v.value.Kind())
 }
 
-// IntValue returns the int value of the Value.
+// IntValue returns the int value of the Value. An arbitrary-precision
+// integer that fits in an int64 is returned as its int64 value; one that
+// does not fit fails with ErrIntOverflow.
 func (v *Value) IntValue() (int64, error) {
+	if bi, ok := v.asBigInt(); ok {
+		if bi.IsInt64() {
+			return bi.Int64(), nil
+		}
+		return 0, fmt.Errorf("%w: %s", ErrIntOverflow, bi.String())
+	}
 	unpacked := v.UnpackKinds(reflect.Pointer, reflect.Interface)
 	if !unpacked.isInt() {
 		return 0, ErrUnexpectedType{

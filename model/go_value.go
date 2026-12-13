@@ -1,6 +1,9 @@
 package model
 
-import "fmt"
+import (
+	"fmt"
+	"math/big"
+)
 
 // GoValue returns the value as a native Go value.
 func (v *Value) GoValue() (any, error) {
@@ -11,7 +14,11 @@ func (v *Value) GoValue() (any, error) {
 	case TypeString:
 		res, err = v.StringValue()
 	case TypeInt:
-		res, err = v.IntValue()
+		if bi, ok := v.BigIntValue(); ok {
+			res = new(big.Int).Set(bi)
+		} else {
+			res, err = v.IntValue()
+		}
 	case TypeFloat:
 		res, err = v.FloatValue()
 	case TypeBool:

@@ -102,6 +102,9 @@ func (j *jsonWriter) write(w io.Writer, encoder encoderFn, es encoderState, valu
 		}
 		return encoder(val)
 	case model.TypeInt:
+		if bi, ok := value.BigIntValue(); ok {
+			return encoder(bi)
+		}
 		val, err := value.IntValue()
 		if err != nil {
 			return err

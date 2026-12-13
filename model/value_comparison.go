@@ -83,6 +83,15 @@ func (v *Value) NotEqual(other *Value) (*Value, error) {
 // LessThan compares two values.
 func (v *Value) LessThan(other *Value) (*Value, error) {
 	if v.IsInt() && other.IsInt() {
+		_, vBig := v.BigIntValue()
+		_, otherBig := other.BigIntValue()
+		if vBig || otherBig {
+			a, aok := v.toBigInt()
+			b, bok := other.toBigInt()
+			if aok && bok {
+				return NewValue(a.Cmp(b) < 0), nil
+			}
+		}
 		a, err := v.IntValue()
 		if err != nil {
 			return nil, err
@@ -207,6 +216,15 @@ func (v *Value) EqualTypeValue(other *Value) (bool, error) {
 		}
 		return a == b, nil
 	case TypeInt:
+		_, vBig := v.BigIntValue()
+		_, otherBig := other.BigIntValue()
+		if vBig || otherBig {
+			a, aok := v.toBigInt()
+			b, bok := other.toBigInt()
+			if aok && bok {
+				return a.Cmp(b) == 0, nil
+			}
+		}
 		a, err := v.IntValue()
 		if err != nil {
 			return false, err

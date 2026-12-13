@@ -70,6 +70,9 @@ func (v *Value) string(indent int) string {
 		}
 		return fmt.Sprintf("string{%s}", val)
 	case TypeInt:
+		if bi, ok := v.BigIntValue(); ok {
+			return fmt.Sprintf("int{%s}", bi.String())
+		}
 		val, err := v.IntValue()
 		if err != nil {
 			panic(err)
@@ -308,6 +311,9 @@ func (v *Value) Type() Type {
 }
 
 func (v *Value) IsScalar() bool {
+	if _, ok := v.asBigInt(); ok {
+		return true
+	}
 	unpacked := v.UnpackKinds(reflect.Interface, reflect.Pointer)
 	kind := unpacked.Kind()
 
