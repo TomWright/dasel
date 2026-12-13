@@ -1,6 +1,7 @@
 package hcl
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"slices"
@@ -29,6 +30,9 @@ type hclDecoder struct {
 	*hclReader
 	// blockLists holds the lists of repeated blocks made while reading.
 	blockLists []*model.Value
+	// comments is true if the document has comments, which are attached to
+	// the entries read from it. Without any, the entries aren't needed.
+	comments bool
 }
 
 // Read reads a value from a byte slice.
@@ -51,13 +55,19 @@ func (r *hclReader) Read(data []byte) (*model.Value, error) {
 		return nil, fmt.Errorf("failed to assert file body type")
 	}
 
-	d := &hclDecoder{hclReader: r}
+	// Comments are read from the document's tokens, which a document without
+	// any comment markers can't hold.
+	var comments []parsing.SourceComment
+	if bytes.ContainsAny(data, "#/") {
+		comments = readComments(data)
+	}
+	d := &hclDecoder{hclReader: r, comments: len(comments) > 0}
 	res, entries, err := d.decodeHCLBody(body)
 	if err != nil {
 		return nil, err
 	}
 	res.MarkAsDocument()
-	parsing.AttachSourceComments(entries, readComments(data), res, res, -1)
+	parsing.AttachSourceComments(entries, comments, res, res, -1)
 	if err := d.unlinkBlocks(); err != nil {
 		return nil, err
 	}
@@ -111,13 +121,18 @@ func (d *hclDecoder) decodeHCLBody(body *hclsyntax.Body) (*model.Value, []parsin
 		if err := res.SetMapKey(attr.Name, val); err != nil {
 			return nil, nil, err
 		}
-		entries = append(entries, exprEntry(val, attr.SrcRange, attr.Expr))
+		if d.comments {
+			entries = append(entries, exprEntry(val, attr.SrcRange, attr.Expr))
+		}
 	}
 
 	for _, block := range body.Blocks {
 		blockVal, blockEntries, err := d.decodeHCLBlock(block, res)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !d.comments {
+			continue
 		}
 		openLine := block.OpenBraceRange.Start.Line
 		entries = append(entries, parsing.SourceEntry{

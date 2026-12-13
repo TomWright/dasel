@@ -1,6 +1,7 @@
 package ini
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
@@ -34,10 +35,15 @@ func (j *iniReader) Read(data []byte) (*model.Value, error) {
 	}
 
 	children := childSections(f.Sections())
-	idx := &iniIndex{
-		sections: map[string][]*model.Value{},
-		top:      map[string]*model.Value{},
-		keys:     map[iniKey][]*model.Value{},
+	// The values are indexed to attach comments to them, which a document
+	// without any comment markers can't hold.
+	var idx *iniIndex
+	if bytes.ContainsAny(data, "#;") {
+		idx = &iniIndex{
+			sections: map[string][]*model.Value{},
+			top:      map[string]*model.Value{},
+			keys:     map[iniKey][]*model.Value{},
+		}
 	}
 
 	res, err := j.readSection(f.Section(ini.DefaultSection), children, idx)
@@ -56,11 +62,15 @@ func (j *iniReader) Read(data []byte) (*model.Value, error) {
 		if err := res.SetMapKey(s.Name(), sectionValue); err != nil {
 			return nil, err
 		}
-		idx.top[s.Name()] = sectionValue
+		if idx != nil {
+			idx.top[s.Name()] = sectionValue
+		}
 	}
 
 	res.MarkAsDocument()
-	readComments(data, res, idx)
+	if idx != nil {
+		readComments(data, res, idx)
+	}
 
 	return res, nil
 }
@@ -83,14 +93,18 @@ type iniIndex struct {
 
 func (j *iniReader) readSection(s *ini.Section, children map[string][]*ini.Section, idx *iniIndex) (*model.Value, error) {
 	res := model.NewMapValue()
-	idx.sections[s.Name()] = append(idx.sections[s.Name()], res)
+	if idx != nil {
+		idx.sections[s.Name()] = append(idx.sections[s.Name()], res)
+	}
 	for _, k := range s.Keys() {
 		keyName := k.Name()
 		keyValue := k.Value()
 
 		v := model.NewStringValue(keyValue)
-		ik := iniKey{section: s.Name(), key: keyName}
-		idx.keys[ik] = append(idx.keys[ik], v)
+		if idx != nil {
+			ik := iniKey{section: s.Name(), key: keyName}
+			idx.keys[ik] = append(idx.keys[ik], v)
+		}
 		if err := res.SetMapKey(keyName, v); err != nil {
 			return nil, err
 		}

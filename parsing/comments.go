@@ -99,6 +99,10 @@ func (c *CommentCollector) previous() *model.Value {
 // attach attaches the comments recorded since prev, the value before v, to
 // prev or v.
 func (c *CommentCollector) attach(v *model.Value, start int, prev *model.Value) {
+	if len(c.groups) == 0 {
+		c.started = true
+		return
+	}
 	groups := c.groups
 	c.groups = nil
 	if len(groups) > 0 && prev != nil && groups[0].start == c.lastLine+1 && groups[0].end < start-1 {
@@ -346,29 +350,38 @@ type SourceEntry struct {
 // comment after the opening bracket of the container before any entry.
 // Full-line comments are placed by a CommentCollector.
 func AttachSourceComments(entries []SourceEntry, comments []SourceComment, container *model.Value, doc *model.Value, openLine int) {
-	entries = slices.Clone(entries)
-	slices.SortFunc(entries, func(a, b SourceEntry) int {
-		switch {
-		case a.Start.Before(b.Start):
-			return -1
-		case b.Start.Before(a.Start):
-			return 1
-		default:
-			return 0
-		}
-	})
+	if len(comments) == 0 {
+		return
+	}
+	// Readers mostly give the entries in order already.
+	if !slices.IsSortedFunc(entries, compareEntryStarts) {
+		entries = slices.Clone(entries)
+		slices.SortFunc(entries, compareEntryStarts)
+	}
 
-	own := make([]SourceComment, 0)
-	inner := make([][]SourceComment, len(entries))
+	// The entries with contents, in order. Entries don't overlap, so a
+	// comment can only be within the last of them that starts before it.
+	parents := make([]int, 0)
+	for i, e := range entries {
+		if e.Children != nil {
+			parents = append(parents, i)
+		}
+	}
+	own := make([]SourceComment, 0, len(comments))
+	// inner holds the comments within each of the parents.
+	inner := make([][]SourceComment, len(parents))
 	for _, c := range comments {
-		idx := slices.IndexFunc(entries, func(e SourceEntry) bool {
-			return e.Children != nil && !c.Pos.Before(e.InnerStart) && c.Pos.Before(e.InnerEnd)
+		n, _ := slices.BinarySearchFunc(parents, c.Pos, func(i int, p SourcePos) int {
+			if p.Before(entries[i].InnerStart) {
+				return 1
+			}
+			return -1
 		})
-		if idx < 0 {
-			own = append(own, c)
+		if n > 0 && c.Pos.Before(entries[parents[n-1]].InnerEnd) {
+			inner[n-1] = append(inner[n-1], c)
 			continue
 		}
-		inner[idx] = append(inner[idx], c)
+		own = append(own, c)
 	}
 
 	collector := NewCommentCollector(doc)
@@ -404,7 +417,7 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 		}
 	}
 
-	ci := 0
+	ci, pi := 0, 0
 	for i := range entries {
 		e := &entries[i]
 		for ci < len(own) && own[ci].Pos.Before(e.Start) {
@@ -414,13 +427,26 @@ func AttachSourceComments(entries []SourceEntry, comments []SourceComment, conta
 		collector.Value(e.Value, e.Start.Line, e.End.Line)
 		prev = e
 		if e.Children != nil {
-			e.Children(inner[i])
+			e.Children(inner[pi])
+			pi++
 		}
 	}
 	for ; ci < len(own); ci++ {
 		handle(own[ci], nil)
 	}
 	collector.End(container)
+}
+
+// compareEntryStarts orders entries by where they start.
+func compareEntryStarts(a, b SourceEntry) int {
+	switch {
+	case a.Start.Before(b.Start):
+		return -1
+	case b.Start.Before(a.Start):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // InlineCommentBefore returns the comments with the inline comment, if any,

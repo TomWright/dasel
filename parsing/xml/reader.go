@@ -65,6 +65,9 @@ func (j *xmlReader) Read(data []byte) (*model.Value, error) {
 	}
 
 	res.MarkAsDocument()
+	if len(p.comments) == 0 {
+		return res, nil
+	}
 	lines := parsing.NewLineIndex(data)
 	comments := make([]parsing.SourceComment, 0, len(p.comments))
 	for _, c := range p.comments {
