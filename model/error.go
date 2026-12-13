@@ -8,6 +8,10 @@ import (
 // ErrDivisionByZero is returned when an integer is divided by zero.
 var ErrDivisionByZero = errors.New("integer division by zero")
 
+// ErrIntOverflow is returned when an arbitrary-precision integer does not
+// fit in an int64 and an int64 is requested for it.
+var ErrIntOverflow = errors.New("integer overflows int64")
+
 // MapKeyNotFound is returned when a key is not found in a map.
 type MapKeyNotFound struct {
 	Key string

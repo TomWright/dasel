@@ -8,6 +8,7 @@ import (
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
 	"io"
+	"math/big"
 	"strings"
 )
 
@@ -358,6 +359,12 @@ func (j *jsonReader) decodeToken(decoder *tokenDecoder, t json.Token) (*model.Va
 		intNum, err := tv.Int64()
 		if err == nil {
 			return model.NewIntValue(intNum), nil
+		}
+
+		// An integer beyond int64 does not make the document unreadable:
+		// keep it as an arbitrary-precision integer instead.
+		if bigNum, ok := new(big.Int).SetString(strNum, 10); ok {
+			return model.NewBigIntValue(bigNum), nil
 		}
 
 		return nil, err
