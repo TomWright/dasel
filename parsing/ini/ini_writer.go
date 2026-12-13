@@ -252,6 +252,12 @@ func (w *iniOutput) section(sec *iniSection, first bool, docInline string) error
 // a value in backticks or triple quotes up to the last quote on its line, or
 // when it ends with a backslash, which continues a value on the next line.
 func inlineCommentFits(quoted string, comment string) bool {
+	// go-ini only looks for quotes at the start of a value, and for a
+	// backslash at the end of the line, so any other comment fits without
+	// reading the line back.
+	if quoted != "" && !strings.ContainsAny(quoted[:1], "`\"'") && !strings.Contains(comment, `\`) {
+		return true
+	}
 	plain, _, err := readSingleValue("k = " + quoted)
 	if err != nil {
 		return false
