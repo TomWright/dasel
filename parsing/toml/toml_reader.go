@@ -38,9 +38,19 @@ const (
 
 type tomlReader struct{}
 
+// tomlParser is the parser for a single Read, along with the lines of the
+// document it reads, for finding the line of each node.
+type tomlParser struct {
+	*unstable.Parser
+	lines *parsing.LineIndex
+}
+
 // Read reads a value from a byte slice.
 func (j *tomlReader) Read(data []byte) (*model.Value, error) {
-	p := &unstable.Parser{KeepComments: true}
+	p := &tomlParser{
+		Parser: &unstable.Parser{KeepComments: true},
+		lines:  parsing.NewLineIndex(data),
+	}
 	p.Reset(data)
 
 	root := model.NewMapValue()
@@ -150,10 +160,10 @@ func inlineComment(expr *unstable.Node) string {
 // nodeLines returns the first and last line of a node, or -1 if the node has
 // no position. Some nodes, such as tables and arrays, have no position of
 // their own, so the positions of their children are used.
-func nodeLines(p *unstable.Parser, n *unstable.Node) (int, int) {
+func nodeLines(p *tomlParser, n *unstable.Node) (int, int) {
 	if n.Raw.Length > 0 {
-		shape := p.Shape(n.Raw)
-		return shape.Start.Line, shape.End.Line
+		start := int64(n.Raw.Offset)
+		return p.lines.Pos(start).Line, p.lines.Pos(start + int64(n.Raw.Length)).Line
 	}
 	start, end := -1, -1
 	i := n.Children()
@@ -177,7 +187,7 @@ func nodeLines(p *unstable.Parser, n *unstable.Node) (int, int) {
 // value's inline comment. Other comments come before the next value, or after
 // the last one.
 type containerComments struct {
-	p        *unstable.Parser
+	p        *tomlParser
 	pending  []string
 	last     *model.Value
 	lastLine int
@@ -214,7 +224,7 @@ func (c *containerComments) value(v *model.Value, n *unstable.Node) {
 // nodeEndLine returns the line a node ends on, or -1 if the node has no
 // position. An array or inline table ends on the line of its closing bracket,
 // which can be after the line of its last value.
-func nodeEndLine(p *unstable.Parser, n *unstable.Node) int {
+func nodeEndLine(p *tomlParser, n *unstable.Node) int {
 	if n.Kind != unstable.Array && n.Kind != unstable.InlineTable {
 		_, end := nodeLines(p, n)
 		return end
@@ -223,12 +233,12 @@ func nodeEndLine(p *unstable.Parser, n *unstable.Node) int {
 	if end <= 0 {
 		return -1
 	}
-	return p.Shape(unstable.Range{Offset: uint32(end - 1), Length: 1}).Start.Line
+	return p.lines.Pos(int64(end - 1)).Line
 }
 
 // nodeEnd returns the offset just after the end of a node in the document, or
 // -1 if the node has no position. An empty array has none.
-func nodeEnd(p *unstable.Parser, n *unstable.Node) int {
+func nodeEnd(p *tomlParser, n *unstable.Node) int {
 	// go-toml gives an inline table the position of its opening brace.
 	if n.Raw.Length > 0 && n.Kind != unstable.InlineTable {
 		return int(n.Raw.Offset + n.Raw.Length)
@@ -273,7 +283,7 @@ func (c *containerComments) end(container *model.Value) {
 }
 
 // parseError adds the line and column to a parser error where it can.
-func parseError(p *unstable.Parser, err error) error {
+func parseError(p *tomlParser, err error) error {
 	var perr *unstable.ParserError
 	// Range panics if the highlight is not part of the input. A non-empty
 	// highlight always is.
@@ -285,7 +295,7 @@ func parseError(p *unstable.Parser, err error) error {
 }
 
 // readNode parses a value node (not table/keyvalue headers).
-func (j *tomlReader) readNode(p *unstable.Parser, n *unstable.Node) (string, *model.Value, error) {
+func (j *tomlReader) readNode(p *tomlParser, n *unstable.Node) (string, *model.Value, error) {
 	switch n.Kind {
 	// Meta
 	case unstable.Invalid:
@@ -343,7 +353,7 @@ func (j *tomlReader) readNode(p *unstable.Parser, n *unstable.Node) (string, *mo
 }
 
 // parseKeyValueNode extracts the key segments and value from a KeyValue node without consuming parser expressions.
-func (j *tomlReader) parseKeyValueNode(p *unstable.Parser, n *unstable.Node) ([]string, *model.Value, error) {
+func (j *tomlReader) parseKeyValueNode(p *tomlParser, n *unstable.Node) ([]string, *model.Value, error) {
 	i := n.Children()
 	var keyParts []string
 	var val *model.Value
@@ -372,7 +382,7 @@ func (j *tomlReader) parseKeyValueNode(p *unstable.Parser, n *unstable.Node) ([]
 }
 
 // extractKeyFromTableNode returns the key segments from a Table/ArrayTable node.
-func extractKeyFromTableNode(p *unstable.Parser, n *unstable.Node) ([]string, []bool, error) {
+func extractKeyFromTableNode(p *tomlParser, n *unstable.Node) ([]string, []bool, error) {
 	i := n.Children()
 	var parts []string
 	var quoted []bool
@@ -498,7 +508,7 @@ func setDottedKey(root, active *model.Value, parts []string, val *model.Value) e
 	return parent.SetMapKey(parts[len(parts)-1], val)
 }
 
-func (j *tomlReader) readInlineTable(p *unstable.Parser, n *unstable.Node) (string, *model.Value, error) {
+func (j *tomlReader) readInlineTable(p *tomlParser, n *unstable.Node) (string, *model.Value, error) {
 	res := model.NewMapValue()
 	res.SetMetadataValue(tomlTableStyleKey, tomlTableStyleInline)
 
@@ -538,7 +548,7 @@ func (j *tomlReader) readInlineTable(p *unstable.Parser, n *unstable.Node) (stri
 	return "", res, nil
 }
 
-func (j *tomlReader) readArrayValue(p *unstable.Parser, n *unstable.Node) (*model.Value, error) {
+func (j *tomlReader) readArrayValue(p *tomlParser, n *unstable.Node) (*model.Value, error) {
 	res := model.NewSliceValue()
 
 	comments := &containerComments{p: p}

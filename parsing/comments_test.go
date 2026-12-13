@@ -341,6 +341,27 @@ func TestCommentLines(t *testing.T) {
 	}
 }
 
+func TestLineIndex(t *testing.T) {
+	lines := parsing.NewLineIndex([]byte("ab\n\ncd\r\ne"))
+	tests := []struct {
+		offset int64
+		exp    parsing.SourcePos
+	}{
+		{0, parsing.SourcePos{Line: 1, Col: 1}},
+		{2, parsing.SourcePos{Line: 1, Col: 3}},
+		{3, parsing.SourcePos{Line: 2, Col: 1}},
+		{4, parsing.SourcePos{Line: 3, Col: 1}},
+		{6, parsing.SourcePos{Line: 3, Col: 3}},
+		{8, parsing.SourcePos{Line: 4, Col: 1}},
+		{9, parsing.SourcePos{Line: 4, Col: 2}},
+	}
+	for _, tc := range tests {
+		if got := lines.Pos(tc.offset); got != tc.exp {
+			t.Errorf("Pos(%d): expected %+v, got %+v", tc.offset, tc.exp, got)
+		}
+	}
+}
+
 func TestEscapeCommentCharacters(t *testing.T) {
 	printable := func(r rune) bool { return r >= 0x20 }
 	tests := []struct{ in, exp string }{

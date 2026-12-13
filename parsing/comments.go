@@ -1,6 +1,7 @@
 package parsing
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -271,6 +272,36 @@ type SourcePos struct {
 // Before returns true if p comes before o.
 func (p SourcePos) Before(o SourcePos) bool {
 	return p.Line < o.Line || (p.Line == o.Line && p.Col < o.Col)
+}
+
+// LineIndex finds the line and column of byte offsets in a document.
+type LineIndex struct {
+	// starts holds the offset each line starts at.
+	starts []int64
+}
+
+// NewLineIndex returns the index of the lines in data, so that the position
+// of an offset can be found without counting the lines before it each time.
+func NewLineIndex(data []byte) *LineIndex {
+	starts := []int64{0}
+	for i := 0; ; {
+		n := bytes.IndexByte(data[i:], '\n')
+		if n < 0 {
+			break
+		}
+		i += n + 1
+		starts = append(starts, int64(i))
+	}
+	return &LineIndex{starts: starts}
+}
+
+// Pos returns the line and column of a byte offset, both counted from 1.
+func (l *LineIndex) Pos(offset int64) SourcePos {
+	i, found := slices.BinarySearch(l.starts, offset)
+	if !found {
+		i--
+	}
+	return SourcePos{Line: i + 1, Col: int(offset-l.starts[i]) + 1}
 }
 
 // SourceComment is a comment read from a document, along with where it was written.

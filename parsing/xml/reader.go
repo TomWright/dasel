@@ -65,10 +65,10 @@ func (j *xmlReader) Read(data []byte) (*model.Value, error) {
 	}
 
 	res.MarkAsDocument()
-	lines := newLineIndex(data)
+	lines := parsing.NewLineIndex(data)
 	comments := make([]parsing.SourceComment, 0, len(p.comments))
 	for _, c := range p.comments {
-		pos := lines.pos(c.start)
+		pos := lines.Pos(c.start)
 		// A comment is kept as one entry, however many lines it is written on.
 		comments = append(comments, parsing.SourceComment{
 			Lines:   []string{xmlCommentText(c.text, pos.Col-1+len("<!--"))},
@@ -109,31 +109,8 @@ type xmlSourceComment struct {
 	inline bool
 }
 
-// lineIndex finds the line and column of byte offsets in a document.
-type lineIndex struct {
-	starts []int64
-}
-
-func newLineIndex(data []byte) *lineIndex {
-	starts := []int64{0}
-	for i, b := range data {
-		if b == '\n' {
-			starts = append(starts, int64(i+1))
-		}
-	}
-	return &lineIndex{starts: starts}
-}
-
-func (l *lineIndex) pos(offset int64) parsing.SourcePos {
-	i, found := slices.BinarySearch(l.starts, offset)
-	if !found {
-		i--
-	}
-	return parsing.SourcePos{Line: i + 1, Col: int(offset-l.starts[i]) + 1}
-}
-
 // childEntries returns the entries for the values read from the element's children.
-func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
+func (e *xmlElement) childEntries(lines *parsing.LineIndex) []parsing.SourceEntry {
 	res := make([]parsing.SourceEntry, 0, len(e.Children))
 	for _, child := range e.Children {
 		if child.value == nil {
@@ -141,19 +118,19 @@ func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
 		}
 		entry := parsing.SourceEntry{
 			Value:      child.value,
-			Start:      lines.pos(child.start),
-			End:        lines.pos(child.end),
-			InlineLine: lines.pos(child.end).Line,
+			Start:      lines.Pos(child.start),
+			End:        lines.Pos(child.end),
+			InlineLine: lines.Pos(child.end).Line,
 		}
 		switch {
 		case len(child.Children) > 0:
-			openLine := lines.pos(child.innerStart).Line
+			openLine := lines.Pos(child.innerStart).Line
 			value := child.value
 			childEntries := child.childEntries(lines)
 			// A comment after the start tag is the element's inline comment.
 			entry.InlineLine = openLine
-			entry.InnerStart = lines.pos(child.innerStart)
-			entry.InnerEnd = lines.pos(child.innerEnd)
+			entry.InnerStart = lines.Pos(child.innerStart)
+			entry.InnerEnd = lines.Pos(child.innerEnd)
 			entry.Children = func(comments []parsing.SourceComment) {
 				parsing.AttachSourceComments(childEntries, comments, value, nil, openLine)
 			}
@@ -165,13 +142,13 @@ func (e *xmlElement) childEntries(lines *lineIndex) []parsing.SourceEntry {
 			if child.textValue != nil {
 				textEntries = []parsing.SourceEntry{{
 					Value:      child.textValue,
-					Start:      lines.pos(child.textStart),
-					End:        lines.pos(child.textEnd),
-					InlineLine: lines.pos(child.textEnd).Line,
+					Start:      lines.Pos(child.textStart),
+					End:        lines.Pos(child.textEnd),
+					InlineLine: lines.Pos(child.textEnd).Line,
 				}}
 			}
-			entry.InnerStart = lines.pos(child.innerStart)
-			entry.InnerEnd = lines.pos(child.innerEnd)
+			entry.InnerStart = lines.Pos(child.innerStart)
+			entry.InnerEnd = lines.Pos(child.innerEnd)
 			entry.Children = func(comments []parsing.SourceComment) {
 				if textEntries != nil {
 					parsing.AttachSourceComments(textEntries, comments, value, nil, -1)
