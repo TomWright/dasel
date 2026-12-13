@@ -95,6 +95,38 @@ a: 1
 `),
 	}))
 
+	t.Run("building an object keeps the comments of the keys it sets again", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "$root = {$root..., a: 5, d: c, n: c}"},
+		in: []byte(`# about a
+a: 1 # a inline
+# about c
+c: 3 # c inline
+d: 4
+`),
+		stdout: []byte(`# about a
+a: 5 # a inline
+# about c
+c: 3 # c inline
+d: 3
+# about c
+n: 3 # c inline
+`),
+	}))
+
+	t.Run("building an object leaves out the comments of a value set over a key with comments", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "$root = {$root..., a: c}"},
+		in: []byte(`# about a
+a: 1 # a inline
+# about c
+c: 3 # c inline
+`),
+		stdout: []byte(`# about a
+a: 3 # a inline
+# about c
+c: 3 # c inline
+`),
+	}))
+
 	t.Run("selecting a value doesn't write the comments around it", runTest(testCase{
 		args: []string{"-i", "yaml", "users[1]"},
 		in:   []byte(commentedUsers),

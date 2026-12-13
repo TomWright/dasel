@@ -17,7 +17,7 @@ func (v *Value) Set(newValue *Value) error {
 
 	if v.setFn != nil {
 		// The value is replaced in its map, so carry its comments over.
-		return v.setFn(newValue.withCommentsOf(v))
+		return v.setFn(newValue.WithCommentsOf(v))
 	}
 
 	a, err := v.UnpackUntilAddressable()

@@ -52,12 +52,12 @@ func (v *Value) SetComments(c Comments) {
 	})
 }
 
-// withCommentsOf returns v carrying the comments of old, so that replacing a
+// WithCommentsOf returns v carrying the comments of old, so that replacing a
 // value keeps the comments written around it, which describe its entry rather
 // than whatever value it holds. If old has no comments, v's own are left out,
 // as they describe wherever v came from. A new value sharing v's data is
 // returned, so the comments of anything else that holds v are left alone.
-func (v *Value) withCommentsOf(old *Value) *Value {
+func (v *Value) WithCommentsOf(old *Value) *Value {
 	c := old.Comments()
 	if v == old || (c.IsEmpty() && v.Comments().IsEmpty()) {
 		return v
