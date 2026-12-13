@@ -99,6 +99,31 @@ func (m *Map) Delete(key string) *Map {
 	return m
 }
 
+// DeleteKeys deletes the given keys from the map.
+// It goes through the keys once, however many keys are deleted.
+// The keys are copied rather than changed in place, as Keys returns them, so
+// the map can be changed while ranging over its keys.
+func (m *Map) DeleteKeys(keys ...string) *Map {
+	remove := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := m.data[key]; ok {
+			remove[key] = struct{}{}
+			delete(m.data, key)
+		}
+	}
+	if len(remove) == 0 {
+		return m
+	}
+	kept := make([]string, 0, len(m.keys)-len(remove))
+	for _, k := range m.keys {
+		if _, ok := remove[k]; !ok {
+			kept = append(kept, k)
+		}
+	}
+	m.keys = kept
+	return m
+}
+
 // KeyValues returns the KeyValue pairs within the map, in the order that they were added.
 func (m *Map) KeyValues() []KeyValue {
 	res := make([]KeyValue, 0)

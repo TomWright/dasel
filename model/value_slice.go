@@ -75,18 +75,16 @@ func (v *Value) GetSliceIndex(i int) (*Value, error) {
 	}
 
 	item := unpacked.value.Index(i)
+	var stored *Value
 	if item.Kind() == reflect.Pointer && item.Type() == reflect.TypeFor[*Value]() {
-		return item.Interface().(*Value), nil
+		stored = item.Interface().(*Value)
+	} else if item.Kind() == reflect.Interface && !item.IsNil() {
+		stored, _ = item.Interface().(*Value)
 	}
-	if item.Kind() == reflect.Interface && !item.IsNil() {
-		interfaceVal := item.Interface()
-		if val, ok := interfaceVal.(*Value); ok {
-			return val, nil
-		}
+	if stored != nil {
+		return v.readEntry(stored, "", i, true), nil
 	}
-
-	res := NewValue(item)
-	return res, nil
+	return v.readEntry(NewValue(item), "", i, false), nil
 }
 
 // SetSliceIndex sets the value at the specified index in the slice.

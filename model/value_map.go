@@ -98,14 +98,14 @@ func (v *Value) GetMapKey(key string) (*Value, error) {
 				m.Set(key, newValue)
 				return nil
 			}
-			return modelValue, nil
+			return v.readEntry(modelValue, key, -1, true), nil
 		}
 		res := NewValue(val)
 		res.setFn = func(newValue *Value) error {
 			m.Set(key, newValue)
 			return nil
 		}
-		return res, nil
+		return v.readEntry(res, key, -1, false), nil
 	case v.isStandardMap():
 		unpacked, err := v.UnpackUntilKind(reflect.Map)
 		if err != nil {
@@ -124,7 +124,7 @@ func (v *Value) GetMapKey(key string) (*Value, error) {
 			mapRv.value.SetMapIndex(reflect.ValueOf(key), newValue.value)
 			return nil
 		}
-		return res, nil
+		return v.readEntry(res, key, -1, false), nil
 	default:
 		return nil, ErrUnexpectedType{
 			Expected: TypeMap,

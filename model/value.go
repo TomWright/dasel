@@ -50,6 +50,9 @@ type Value struct {
 	Metadata map[string]any
 
 	setFn func(*Value) error
+	// track records the entry the value was read from, if it was read from a
+	// tracked value. See Tracked.
+	track *tracking
 }
 
 // String returns the value as a formatted string, along with type info.
