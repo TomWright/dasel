@@ -81,6 +81,11 @@ func (j *yamlReader) Read(data []byte) (*model.Value, error) {
 		if root == nil {
 			unmarshalled.value = model.NewNullValue()
 		} else {
+			var prev *yaml.Node
+			if i > 0 {
+				prev = docs[i-1]
+			}
+			moveDocumentStartComments(root, prev, src, bounds[i])
 			moveAnchorLineComments(root, src)
 			moveListItemFootComments(root, src)
 			moveEmptyNodeLineComments(root, src)
@@ -545,17 +550,129 @@ func documentComments(doc *yaml.Node, bounds lineRange, multi bool, v *model.Val
 	if isEmptyDocument(doc) {
 		return model.Comments{Before: sourceComments(src, bounds.start, bounds.end)}
 	}
-	head, foot := commentLines(doc.HeadComment), commentLines(doc.FootComment)
-	if multi {
-		head, foot = documentSourceComments(doc, src, bounds.start, bounds.end)
-	}
 	root := doc.Content[0]
+	head, foot := commentLines(doc.HeadComment), commentLines(doc.FootComment)
+	switch {
+	case multi:
+		head, foot = documentSourceComments(doc, src, bounds.start, bounds.end)
+	case startMarkerLine(root, src, bounds) > 0:
+		// go-yaml gives the comments after a --- marker at the start of a
+		// document to its first node, or loses them before a flow style
+		// value, rather than to the document.
+		head, _ = documentSourceComments(doc, src, bounds.start, bounds.end)
+	}
 	c.Before = slices.Concat(head, c.Before, commentLines(root.HeadComment))
 	if c.Inline == "" {
 		c.Inline = commentLine(root.LineComment)
 	}
 	c.After = slices.Concat(commentLines(root.FootComment), c.After, foot)
 	return c
+}
+
+// startMarkerLine returns the line of the --- marker that starts the document
+// with root as its root, or 0 if there is none before its content.
+func startMarkerLine(root *yaml.Node, src []string, bounds lineRange) int {
+	first := firstContentLine(root)
+	for l := min(first, len(src)+1) - 1; l >= max(bounds.start, 1); l-- {
+		if strings.HasPrefix(src[l-1], "---") && startsDocument(src[l-1]) {
+			return l
+		}
+	}
+	return 0
+}
+
+// moveDocumentStartComments removes the comments after a --- marker at the
+// start of a document that are followed by a blank line from the nodes on the
+// first line of the document. go-yaml gives the first of them to the first of
+// those nodes as the comments after it, unless it gives them to prev, the
+// document before, which would write them after it, and in a stream of several
+// documents twice. It gives the rest to it as the comments before it. They are
+// read from the source as comments of the document instead, as they would be
+// without the marker.
+func moveDocumentStartComments(root, prev *yaml.Node, src []string, bounds lineRange) {
+	marker := startMarkerLine(root, src, bounds)
+	if marker == 0 {
+		return
+	}
+	first := firstContentLine(root)
+	blank := 0
+	for l := first - 1; l > marker; l-- {
+		if strings.TrimSpace(src[l-1]) == "" {
+			blank = l
+			break
+		}
+	}
+	pool := sourceComments(src, marker+1, blank)
+	if len(pool) == 0 {
+		return
+	}
+	nodes := make([]*yaml.Node, 0)
+	walkNodes(root, func(n *yaml.Node) {
+		if n.Line == first {
+			nodes = append(nodes, n)
+		}
+	})
+	// The comments from the start of the document come first in the
+	// comments after a node, followed by any that are after it, and then
+	// first in the comments before it.
+	if group := firstCommentGroup(src, marker+1); prev != nil && endsWith(commentLines(prev.FootComment), group) {
+		pool = pool[len(group):]
+	} else {
+		for _, n := range nodes {
+			n.FootComment = removeLeadingLines(n.FootComment, &pool)
+		}
+	}
+	for _, n := range nodes {
+		n.HeadComment = removeLeadingLines(n.HeadComment, &pool)
+	}
+}
+
+// firstCommentGroup returns the first run of comment lines from line start,
+// counted from 1, after any blank lines.
+func firstCommentGroup(src []string, start int) []string {
+	l := max(start, 1)
+	for l <= len(src) && strings.TrimSpace(src[l-1]) == "" {
+		l++
+	}
+	res := make([]string, 0)
+	for ; l <= len(src); l++ {
+		line := strings.TrimSpace(src[l-1])
+		if !strings.HasPrefix(line, "#") {
+			break
+		}
+		res = append(res, commentLine(line))
+	}
+	return res
+}
+
+// endsWith returns true if lines ends with end.
+func endsWith(lines, end []string) bool {
+	return len(end) <= len(lines) && slices.Equal(lines[len(lines)-len(end):], end)
+}
+
+// removeLeadingLines removes the lines at the start of a go-yaml comment that
+// match the first lines of pool, and removes those from pool.
+func removeLeadingLines(comment string, pool *[]string) string {
+	if comment == "" || len(*pool) == 0 {
+		return comment
+	}
+	lines := strings.Split(comment, "\n")
+	n := 0
+	for i := 0; i < len(lines) && len(*pool) > 0; i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		if commentLine(line) != (*pool)[0] {
+			break
+		}
+		*pool = (*pool)[1:]
+		n = i + 1
+	}
+	if n == 0 {
+		return comment
+	}
+	return strings.TrimLeft(strings.Join(lines[n:], "\n"), "\n")
 }
 
 // documentSourceComments returns the comments at the start and at the end of

@@ -302,6 +302,111 @@ null
 	}.run)
 }
 
+func TestYamlComments_DocumentStartMarker(t *testing.T) {
+	t.Run("a comment followed by a blank line belongs to the document", rwTestCase{
+		in: `---
+# Playbook
+
+- hosts: all
+  become: true
+`,
+		out: `# Playbook
+
+- hosts: all
+  become: true
+`,
+	}.run)
+	t.Run("in several documents", rwTestCase{
+		in: `---
+# b
+
+k: 1
+j: 2
+---
+# a
+
+z: 1
+# a
+
+y: 2
+`,
+		out: `# b
+
+k: 1
+j: 2
+---
+# a
+
+z: 1
+# a
+
+y: 2
+`,
+	}.run)
+	t.Run("comments followed by a blank line and one before the first key", rwTestCase{
+		in: `---
+# a
+
+# b
+
+# c
+k: 1
+`,
+		out: `# a
+# b
+
+# c
+k: 1
+`,
+	}.run)
+	t.Run("the same comment after the first entry", rwTestCase{
+		in: `---
+# a
+
+k: 1
+# a
+
+j: 2
+`,
+		out: `# a
+
+k: 1
+# a
+
+j: 2
+`,
+	}.run)
+	t.Run("a later document after ...", rwTestCase{
+		in: `a: 1
+...
+---
+# a
+
+# b
+
+k: 1
+`,
+		out: `a: 1
+---
+# a
+# b
+
+k: 1
+`,
+	}.run)
+	t.Run("a flow style value", rwTestCase{
+		in: `---
+# a
+
+[1, 2]
+`,
+		out: `# a
+
+[1, 2]
+`,
+	}.run)
+}
+
 func TestYamlComments_Anchors(t *testing.T) {
 	t.Run("comment after an anchor stays with its entry", rwTestCase{
 		in: `base: &base # base inline
