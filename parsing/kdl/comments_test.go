@@ -159,6 +159,29 @@ a 1 // a inline
 `,
 		},
 		{
+			name: "block comment with its markers on lines of their own",
+			in: `x 1
+/*
+  about y
+*/
+y 2
+a {
+  z 1
+  /*
+    end of a
+  */
+}
+`,
+			exp: `x 1
+// about y
+y 2
+a {
+  z 1
+  // end of a
+}
+`,
+		},
+		{
 			name: "inline comment after a multi-line string",
 			in: `a """
     x

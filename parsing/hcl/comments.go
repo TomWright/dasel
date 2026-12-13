@@ -1,6 +1,7 @@
 package hcl
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -20,11 +21,18 @@ func readComments(data []byte) []parsing.SourceComment {
 	for _, t := range tokens {
 		switch t.Type {
 		case hclsyntax.TokenComment:
-			res = append(res, parsing.SourceComment{
+			c := parsing.SourceComment{
 				Lines:  commentLines(string(t.Bytes)),
 				Pos:    pos(t.Range.Start),
 				Inline: lastCodeLine == t.Range.Start.Line,
-			})
+			}
+			// A /* */ comment can end lines after its last line of text, as
+			// when its markers are on lines of their own. A line comment's
+			// token ends after its line break, on the next line.
+			if bytes.HasPrefix(t.Bytes, []byte("/*")) {
+				c.EndLine = t.Range.End.Line
+			}
+			res = append(res, c)
 		case hclsyntax.TokenNewline, hclsyntax.TokenEOF:
 		default:
 			lastCodeLine = t.Range.End.Line

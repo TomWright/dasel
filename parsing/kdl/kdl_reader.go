@@ -35,15 +35,18 @@ func (r *kdlReader) Read(data []byte) (*model.Value, error) {
 func sourceComments(comments []internal.Comment) []parsing.SourceComment {
 	res := make([]parsing.SourceComment, 0, len(comments))
 	for _, c := range comments {
-		lines := []string{parsing.StripCommentMarker(c.Text, "//")}
-		if strings.HasPrefix(c.Text, "/*") {
-			lines = parsing.BlockCommentLines(c.Text)
-		}
-		res = append(res, parsing.SourceComment{
-			Lines:  lines,
+		sc := parsing.SourceComment{
+			Lines:  []string{parsing.StripCommentMarker(c.Text, "//")},
 			Pos:    sourcePos(c.Pos),
 			Inline: c.Inline,
-		})
+		}
+		if strings.HasPrefix(c.Text, "/*") {
+			sc.Lines = parsing.BlockCommentLines(c.Text)
+			// It can end lines after its last line of text, as when its
+			// markers are on lines of their own.
+			sc.EndLine = c.Pos.Line + strings.Count(c.Text, "\n")
+		}
+		res = append(res, sc)
 	}
 	return res
 }

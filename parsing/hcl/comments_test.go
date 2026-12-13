@@ -201,6 +201,29 @@ b = 2 # b inline
 `,
 		},
 		{
+			name: "block comment with its markers on lines of their own",
+			in: `x = 1
+/*
+  about y
+*/
+y = 2
+a {
+  z = 1
+  /*
+    end of a
+  */
+}
+`,
+			exp: `x = 1
+# about y
+y = 2
+a {
+  z = 1
+  # end of a
+}
+`,
+		},
+		{
 			// Attributes are written before blocks, and their comments go with them.
 			name: "a block before an attribute",
 			in: `# about b
