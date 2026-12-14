@@ -127,6 +127,25 @@ c: 3 # c inline
 `),
 	}))
 
+	t.Run("building an object keeps the comments a spread brings to a key set before it", runTest(testCase{
+		args: []string{"-i", "yaml", "--root", "$root = {c: 1, $root..., x...}"},
+		in: []byte(`# about a
+a: 1 # a inline
+# about c
+c: 3 # c inline
+x:
+  a: 9
+  c: 8 # x.c inline
+`),
+		stdout: []byte(`c: 8 # x.c inline
+# about a
+a: 9 # a inline
+x:
+    a: 9
+    c: 8 # x.c inline
+`),
+	}))
+
 	t.Run("selecting a value doesn't write the comments around it", runTest(testCase{
 		args: []string{"-i", "yaml", "users[1]"},
 		in:   []byte(commentedUsers),
