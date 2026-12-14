@@ -16,6 +16,7 @@ func NewInteractiveCmd(queryCmd *QueryCmd) *InteractiveCmd {
 		ExtWriteFlags:     queryCmd.ExtWriteFlags,
 		InFormat:          queryCmd.InFormat,
 		OutFormat:         queryCmd.OutFormat,
+		StripComments:     queryCmd.StripComments,
 
 		Query: queryCmd.Query,
 	}
@@ -28,6 +29,7 @@ type InteractiveCmd struct {
 	ExtWriteFlags     extReadWriteFlags `flag:"" name:"write-flag" help:"Writer flag to customise output. E.g. --write-flag csv-delimiter=;"`
 	InFormat          string            `flag:"" name:"in" short:"i" help:"The format of the input data."`
 	OutFormat         string            `flag:"" name:"out" short:"o" help:"The format of the output data."`
+	StripComments     bool              `flag:"" name:"strip-comments" help:"Leave comments out of the output."`
 
 	ConfigPath string `name:"config" short:"c" help:"Path to config file" default:"~/dasel.yaml"`
 
@@ -80,6 +82,7 @@ func (c *InteractiveCmd) Run(ctx *Globals) error {
 			InFormat:          formatIn.String(),
 			OutFormat:         formatOut.String(),
 			ReturnRoot:        root,
+			StripComments:     c.StripComments,
 			Unstable:          true,
 			Query:             selector,
 

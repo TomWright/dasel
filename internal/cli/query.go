@@ -11,6 +11,7 @@ type QueryCmd struct {
 	OutFormat         string            `flag:"" name:"out" short:"o" help:"The format of the output data."`
 	ReturnRoot        bool              `flag:"" name:"root" help:"Return the root value."`
 	Compact           bool              `flag:"" name:"compact" help:"Output in compact mode (no indentation/newlines)."`
+	StripComments     bool              `flag:"" name:"strip-comments" help:"Leave comments out of the output."`
 	Unstable          bool              `flag:"" name:"unstable" help:"Allow access to potentially unstable features."`
 	Interactive       bool              `flag:"" name:"it" help:"Run in interactive mode (alpha)."`
 
@@ -46,6 +47,7 @@ func (c *QueryCmd) Run(ctx *Globals) error {
 		InFormat:          c.InFormat,
 		OutFormat:         c.OutFormat,
 		Compact:           c.Compact,
+		StripComments:     c.StripComments,
 		ReturnRoot:        c.ReturnRoot,
 		Unstable:          c.Unstable,
 		Query:             c.Query,

@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode"
 )
 
 // GenerateOptions controls the output format.
@@ -43,20 +44,104 @@ func GenerateString(doc *Document, opts GenerateOptions) (string, error) {
 type generator struct {
 	w    io.Writer
 	opts GenerateOptions
+	// pendingBlank is true when a blank line must come before the next node,
+	// e.g. after comments that come after a node.
+	pendingBlank bool
 }
 
 func (g *generator) writeDocument(doc *Document, depth int) error {
+	if !g.opts.Compact && len(doc.CommentsBefore) > 0 {
+		if err := g.writeComments(doc.CommentsBefore, depth); err != nil {
+			return err
+		}
+		g.pendingBlank = true
+	}
 	for i, node := range doc.Nodes {
+		if !g.opts.Compact {
+			if g.pendingBlank {
+				if err := g.writeNewline(); err != nil {
+					return err
+				}
+				g.pendingBlank = false
+			}
+			if err := g.writeComments(node.CommentsBefore, depth); err != nil {
+				return err
+			}
+		}
 		if err := g.writeNode(node, depth); err != nil {
 			return err
 		}
-		if !g.opts.Compact || i < len(doc.Nodes)-1 {
+		if !g.opts.Compact && len(node.Children) == 0 && node.CommentInline != "" {
+			if _, err := fmt.Fprint(g.w, " "+commentLine(node.CommentInline)); err != nil {
+				return err
+			}
+		}
+		if !g.opts.Compact {
+			if err := g.writeNewline(); err != nil {
+				return err
+			}
+		} else if i < len(doc.Nodes)-1 {
+			// Compact output has no line breaks, so nodes are ended by a semicolon.
+			if _, err := fmt.Fprint(g.w, ";"); err != nil {
+				return err
+			}
+		}
+		if !g.opts.Compact && len(node.CommentsAfter) > 0 {
+			if err := g.writeComments(node.CommentsAfter, depth); err != nil {
+				return err
+			}
+			g.pendingBlank = true
+		}
+	}
+	if !g.opts.Compact && len(doc.CommentsAfter) > 0 {
+		if len(doc.Nodes) > 0 {
 			if err := g.writeNewline(); err != nil {
 				return err
 			}
 		}
+		if err := g.writeComments(doc.CommentsAfter, depth); err != nil {
+			return err
+		}
+	}
+	// A blank line is not needed before the end of a children block.
+	g.pendingBlank = false
+	return nil
+}
+
+// writeComments writes full-line comments.
+func (g *generator) writeComments(lines []string, depth int) error {
+	for _, l := range splitCommentLines(lines) {
+		if err := g.writeIndent(depth); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprint(g.w, commentLine(l)+"\n"); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// lineBreaks replaces the line breaks in an inline comment with spaces.
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+
+// splitCommentLines splits any comment line holding a line break into separate lines.
+func splitCommentLines(lines []string) []string {
+	res := make([]string, 0, len(lines))
+	for _, l := range lines {
+		res = append(res, strings.Split(strings.ReplaceAll(strings.ReplaceAll(l, "\r\n", "\n"), "\r", "\n"), "\n")...)
+	}
+	return res
+}
+
+func commentLine(text string) string {
+	text = lineBreaks.Replace(text)
+	if text == "" {
+		return "//"
+	}
+	if text[0] == '/' && !strings.HasPrefix(text, "/*") {
+		return "//" + text
+	}
+	return "// " + text
 }
 
 func (g *generator) writeNode(node *Node, depth int) error {
@@ -68,13 +153,13 @@ func (g *generator) writeNode(node *Node, depth int) error {
 
 	// Type annotation
 	if node.Type != "" {
-		if _, err := fmt.Fprintf(g.w, "(%s)", quoteIdentifier(node.Type)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "(%s)", g.quoteIdentifier(node.Type)); err != nil {
 			return err
 		}
 	}
 
 	// Node name
-	if _, err := fmt.Fprint(g.w, quoteIdentifier(node.Name)); err != nil {
+	if _, err := fmt.Fprint(g.w, g.quoteIdentifier(node.Name)); err != nil {
 		return err
 	}
 
@@ -93,7 +178,7 @@ func (g *generator) writeNode(node *Node, depth int) error {
 		if _, err := fmt.Fprint(g.w, " "); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(g.w, "%s=", quoteIdentifier(prop.Key)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "%s=", g.quoteIdentifier(prop.Key)); err != nil {
 			return err
 		}
 		if err := g.writeValue(prop.Value); err != nil {
@@ -122,16 +207,16 @@ func (g *generator) writeNode(node *Node, depth int) error {
 			if _, err := fmt.Fprint(g.w, " {"); err != nil {
 				return err
 			}
+			if node.CommentInline != "" {
+				if _, err := fmt.Fprint(g.w, " "+commentLine(node.CommentInline)); err != nil {
+					return err
+				}
+			}
 			if err := g.writeNewline(); err != nil {
 				return err
 			}
-			for _, child := range node.Children {
-				if err := g.writeNode(child, depth+1); err != nil {
-					return err
-				}
-				if err := g.writeNewline(); err != nil {
-					return err
-				}
+			if err := g.writeDocument(&Document{Nodes: node.Children}, depth+1); err != nil {
+				return err
 			}
 			if err := g.writeIndent(depth); err != nil {
 				return err
@@ -147,7 +232,7 @@ func (g *generator) writeNode(node *Node, depth int) error {
 
 func (g *generator) writeValue(v *Value) error {
 	if v.Type != "" {
-		if _, err := fmt.Fprintf(g.w, "(%s)", quoteIdentifier(v.Type)); err != nil {
+		if _, err := fmt.Fprintf(g.w, "(%s)", g.quoteIdentifier(v.Type)); err != nil {
 			return err
 		}
 	}
@@ -231,31 +316,48 @@ func (g *generator) writeNewline() error {
 }
 
 // quoteIdentifier returns a bare identifier if possible, otherwise quotes it.
-func quoteIdentifier(s string) string {
-	if s == "" {
-		return `""`
-	}
-	if canBeBareIdent(s) {
+func (g *generator) quoteIdentifier(s string) string {
+	if canBeBareIdent(s, g.opts.Version) {
 		return s
 	}
 	return quoteString(s)
 }
 
-// canBeBareIdent returns true if s is a valid bare KDL identifier.
-func canBeBareIdent(s string) bool {
+// canBeBareIdent returns true if s is a valid bare identifier in the given
+// version of KDL, which is read back as the same identifier.
+func canBeBareIdent(s string, version Version) bool {
 	if s == "" {
 		return false
 	}
 	runes := []rune(s)
-	if !isIdentStart(runes[0]) {
-		return false
-	}
-	for _, r := range runes[1:] {
+	for _, r := range runes {
 		if !isIdentChar(r) {
 			return false
 		}
+		// Version 2 doesn't allow # in identifiers, nor some characters
+		// that change the direction of text.
+		if version != Version1 && (r == '#' || isDisallowedCodePoint(r)) {
+			return false
+		}
 	}
-	// Disallow v1 keywords as bare identifiers (they'd be misinterpreted)
+	// A # at the start starts a keyword or raw string in either version, as
+	// does r# in version 1.
+	if runes[0] == '#' || strings.HasPrefix(s, "r#") {
+		return false
+	}
+	// A digit, or a sign followed by one, starts a number. In version 2 so
+	// does a dot followed by a digit, after an optional sign.
+	rest := runes
+	if rest[0] == '+' || rest[0] == '-' {
+		rest = rest[1:]
+	}
+	if len(rest) > 0 && isDigit(rest[0]) {
+		return false
+	}
+	if version != Version1 && len(rest) > 1 && rest[0] == '.' && isDigit(rest[1]) {
+		return false
+	}
+	// Keywords are read as values rather than identifiers.
 	switch s {
 	case "true", "false", "null", "inf", "-inf", "nan":
 		return false
@@ -263,7 +365,16 @@ func canBeBareIdent(s string) bool {
 	return true
 }
 
-// quoteString returns a properly escaped KDL quoted string.
+// isDisallowedCodePoint returns true for the characters version 2 of KDL
+// doesn't allow in a document outside an escape, that isIdentChar allows.
+func isDisallowedCodePoint(r rune) bool {
+	return (r >= 0x200E && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0xFEFF
+}
+
+// quoteString returns a properly escaped KDL quoted string. Control
+// characters, the characters version 2 doesn't allow in a document and the
+// line and paragraph separators, which version 2 reads as new lines, are
+// written as unicode escapes, which both versions read.
 func quoteString(s string) string {
 	var sb strings.Builder
 	sb.WriteRune('"')
@@ -284,6 +395,10 @@ func quoteString(s string) string {
 		case '\f':
 			sb.WriteString(`\f`)
 		default:
+			if unicode.IsControl(r) || isDisallowedCodePoint(r) || r == 0x2028 || r == 0x2029 {
+				fmt.Fprintf(&sb, `\u{%x}`, r)
+				continue
+			}
 			sb.WriteRune(r)
 		}
 	}

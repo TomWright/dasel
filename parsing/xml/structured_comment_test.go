@@ -98,12 +98,7 @@ func TestXmlReader_StructuredModeWithComments(t *testing.T) {
 			t.Fatalf("Expected to get first child: %s", err)
 		}
 
-		comments, ok := rootElement.MetadataValue("xml_comments")
-		if !ok {
-			t.Errorf("Expected xml_comments metadata to exist")
-		}
-
-		if comments == nil {
+		if rootElement.Comments().IsEmpty() {
 			t.Errorf("Expected comments to be preserved in structured mode")
 		}
 	})
@@ -123,7 +118,7 @@ func TestXmlRoundTrip_CommentPreservation(t *testing.T) {
   <child>text</child>
 </root>
 `,
-			expected: []string{"<!--This is a comment-->", "<root>", "<child>text</child>"},
+			expected: []string{"<!-- This is a comment -->", "<root>", "<child>text</child>"},
 		},
 		{
 			name: "multiple comments before root",
@@ -133,12 +128,12 @@ func TestXmlRoundTrip_CommentPreservation(t *testing.T) {
   <child>text</child>
 </root>
 `,
-			expected: []string{"<!--First comment-->", "<!--Second comment-->"},
+			expected: []string{"<!-- First comment -->", "<!-- Second comment -->"},
 		},
 		{
 			name:     "comment before complex child element",
 			input:    `<root><!--Section comment--><section><item>text</item></section></root>`,
-			expected: []string{"<!--Section comment-->", "<section>"},
+			expected: []string{"<!-- Section comment -->", "<section>"},
 		},
 		{
 			name: "processing instruction and comments",
@@ -148,7 +143,7 @@ func TestXmlRoundTrip_CommentPreservation(t *testing.T) {
   <child>text</child>
 </root>
 `,
-			expected: []string{`<?xml version="1.0" encoding="UTF-8"?>`, "<!--Document comment-->", "<root>"},
+			expected: []string{`<?xml version="1.0" encoding="UTF-8"?>`, "<!-- Document comment -->", "<root>"},
 		},
 		{
 			name: "nested elements and comments",
@@ -161,7 +156,7 @@ func TestXmlRoundTrip_CommentPreservation(t *testing.T) {
   </Section>
 </Document>
 `,
-			expected: []string{"<!--Root level comment-->", "<!--Section comment-->", "<Document>", "<Section>"},
+			expected: []string{"<!-- Root level comment -->", "<!-- Section comment -->", "<Document>", "<Section>"},
 		},
 	}
 
@@ -193,27 +188,27 @@ func TestXmlRoundTrip_EdgeCases(t *testing.T) {
 		{
 			name:     "comment between sibling elements",
 			input:    `<root><first>one</first><!--between siblings--><second>two</second></root>`,
-			expected: []string{"<!--between siblings-->", "<first>one</first>", "<second>two</second>"},
+			expected: []string{"<!-- between siblings -->", "<first>one</first>", "<second>two</second>"},
 		},
 		{
 			name:     "multiple comments between siblings",
 			input:    `<root><a>1</a><!--comment1--><!--comment2--><b>2</b></root>`,
-			expected: []string{"<!--comment1-->", "<!--comment2-->"},
+			expected: []string{"<!-- comment1 -->", "<!-- comment2 -->"},
 		},
 		{
 			name:     "trailing comment after last child",
 			input:    `<root><child>text</child><!--trailing comment--></root>`,
-			expected: []string{"<!--trailing comment-->", "<child>text</child>"},
+			expected: []string{"<!-- trailing comment -->", "<child>text</child>"},
 		},
 		{
 			name:     "multiple trailing comments",
 			input:    `<root><child>text</child><!--trailing1--><!--trailing2--></root>`,
-			expected: []string{"<!--trailing1-->", "<!--trailing2-->"},
+			expected: []string{"<!-- trailing1 -->", "<!-- trailing2 -->"},
 		},
 		{
 			name:     "trailing comment in nested structure",
 			input:    `<root><parent><child>text</child><!--inner trailing--></parent><!--outer trailing--></root>`,
-			expected: []string{"<!--inner trailing-->", "<!--outer trailing-->"},
+			expected: []string{"<!-- inner trailing -->", "<!-- outer trailing -->"},
 		},
 	}
 
@@ -235,12 +230,12 @@ func TestXmlRoundTrip_SpecialCommentContent(t *testing.T) {
 		{
 			name:     "special characters",
 			input:    `<!--Comment with <special> & "characters" 'here'--><root><child>text</child></root>`,
-			expected: []string{"<!--Comment with <special>"},
+			expected: []string{"<!-- Comment with <special>"},
 		},
 		{
 			name:     "single dash",
 			input:    `<!--Comment with a-single-dash--><root><child>text</child></root>`,
-			expected: []string{"<!--Comment with a-single-dash-->"},
+			expected: []string{"<!-- Comment with a-single-dash -->"},
 		},
 	}
 

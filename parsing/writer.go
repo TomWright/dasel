@@ -13,6 +13,8 @@ type WriterOptions struct {
 	Compact bool
 	Indent  string
 	Ext     map[string]string
+	// StripComments leaves the comments of the values out of the output.
+	StripComments bool
 }
 
 // DefaultWriterOptions returns the default writer options.

@@ -89,6 +89,8 @@ func FuzzYAMLReader(f *testing.F) {
 		"---\na: 1\n---\nb: 2\n",
 		"s: |\n  multi\n  line\nf: >-\n  folded\n  text\n",
 		"[1, {a: b}, \"c\"]\n",
+		"# head\n\n# a\na: 1 # inline\nb: # b\n    - x # x\n    # y\n    - y\n  # after\nc: [1, 2] # flow\n\n# foot\n",
+		"# one\n---\na: &x 1 # anchor\nb: *x\n...\n# two\n---\n# empty\n",
 	)
 }
 
@@ -99,6 +101,7 @@ func FuzzTOMLReader(f *testing.F) {
 		"a.b.c = 1\n\"quoted key\" = [1, 2.5, true]\ninline = { x = 1, y = { z = 2 } }\n",
 		"hex = 0xDEAD\noct = 0o17\nbin = 0b11\nf = 1e3\ninf = inf\n",
 		"s = '''\nmulti\n'''\n",
+		"# head\n\n# a\na = 1 # inline\n\n# t\n[t] # t inline\n# b\nb = [ # arr\n  1, # one\n  # two\n  2,\n]\n[[l]] # l\nx = 1\n\n# foot\n",
 	)
 }
 
@@ -107,6 +110,7 @@ func FuzzXMLReader(f *testing.F) {
 		`<root a="1"><b>text</b><b>more</b><c/></root>`,
 		`<?xml version="1.0"?><a><![CDATA[x < y]]></a>`,
 		`<a xmlns:x="u"><x:b x:c="d">1</x:b><!-- c --></a>`,
+		"<!-- head -->\n<r>\n  <!-- a -->\n  <a>1</a> <!-- inline -->\n  <b><!-- inside -->text</b>\n  <c><!-- only --></c>\n</r>\n<!-- foot -->\n",
 	)
 }
 
@@ -123,6 +127,7 @@ func FuzzINIReader(f *testing.F) {
 		"top = 1\n[a]\nx = 1\n[a.b]\ny = 2\n[a.b.c]\nz = 3\n",
 		"; comment\n[section \"quoted\"]\nkey = value with = sign\n",
 		"[s]\nmulti = \"\"\"line one\nline two\"\"\"\n",
+		"; head\n\n# a\na = 1 ; inline\n\n[s] ; s\n# b\nb = x # b\n; after\n[s.c]\nd = C:\\\\\n\n; foot\n",
 	)
 }
 
@@ -132,6 +137,7 @@ func FuzzHCLReader(f *testing.F) {
 		"x = \"${var.a} and %{ if true }yes%{ endif }\"\n",
 		"y = <<EOT\nheredoc\nEOT\n",
 		"z = !(-(1 + 2) > 0) ? f(1) : [for v in [1] : v]\n",
+		"# head\n\n// a\na = 1 # inline\n/* block */\nb \"x\" { # b\n  # c\n  c = [ # list\n    1, // one\n  ]\n}\nb \"y\" {}\n",
 	)
 }
 
@@ -140,6 +146,7 @@ func FuzzKDLReader(f *testing.F) {
 		"node 1 2.5 \"x\" key=#true {\n  child #null\n}\n",
 		"/-skipped\nouter {\n  /- inner\n  kept\n}\n",
 		"raw #\"string\"#\n",
+		"// head\n\n// a\na 1 // inline\n/* b */\nb { // b\n  /* nested /* c */ */\n  c 2\n  /- d 3\n}\n",
 	)
 }
 

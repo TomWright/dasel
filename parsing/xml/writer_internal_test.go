@@ -8,51 +8,21 @@ import (
 	"github.com/tomwright/dasel/v3/parsing"
 )
 
-// TestXmlWriter_CommentValidation tests validation of comment content during write
+// TestXmlWriter_CommentValidation tests that comments are always written as valid XML.
 func TestXmlWriter_CommentValidation(t *testing.T) {
-	t.Run("reject comment containing double dash sequence", func(t *testing.T) {
+	write := func(t *testing.T, comment string) string {
+		t.Helper()
 		w, err := newXMLWriter(parsing.DefaultWriterOptions())
 		if err != nil {
 			t.Fatalf("Unexpected error creating writer: %s", err)
 		}
 
-		// Create a child value with an invalid comment containing -- sequence
-		// The comments are attached to child elements, not the root
 		childValue := model.NewMapValue()
-		childValue.SetMetadataValue("xml_comments", []*xmlComment{{Text: "invalid--comment"}})
+		childValue.SetComments(model.Comments{Before: []string{comment}})
 		if err := childValue.SetMapKey("item", model.NewStringValue("text")); err != nil {
 			t.Fatalf("Unexpected error setting map key: %s", err)
 		}
 
-		// Create root value containing the child
-		rootValue := model.NewMapValue()
-		if err := rootValue.SetMapKey("child", childValue); err != nil {
-			t.Fatalf("Unexpected error setting map key: %s", err)
-		}
-
-		_, err = w.Write(rootValue)
-		if err == nil {
-			t.Errorf("Expected error for comment containing double dash")
-		}
-		if err != nil && !strings.Contains(err.Error(), "cannot contain '--'") {
-			t.Errorf("Expected error about double dash sequence, got: %s", err)
-		}
-	})
-
-	t.Run("accept valid comment without double dash", func(t *testing.T) {
-		w, err := newXMLWriter(parsing.DefaultWriterOptions())
-		if err != nil {
-			t.Fatalf("Unexpected error creating writer: %s", err)
-		}
-
-		// Create a child value with a valid comment
-		childValue := model.NewMapValue()
-		childValue.SetMetadataValue("xml_comments", []*xmlComment{{Text: "valid comment with single - dash"}})
-		if err := childValue.SetMapKey("item", model.NewStringValue("text")); err != nil {
-			t.Fatalf("Unexpected error setting map key: %s", err)
-		}
-
-		// Create root value containing the child
 		rootValue := model.NewMapValue()
 		if err := rootValue.SetMapKey("child", childValue); err != nil {
 			t.Fatalf("Unexpected error setting map key: %s", err)
@@ -62,10 +32,20 @@ func TestXmlWriter_CommentValidation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unexpected error writing XML: %s", err)
 		}
+		return string(output)
+	}
 
-		outputStr := string(output)
-		if !strings.Contains(outputStr, "<!--valid comment with single - dash-->") {
-			t.Errorf("Expected output to contain valid comment, got:\n%s", outputStr)
+	t.Run("double dashes are separated", func(t *testing.T) {
+		got := write(t, "invalid--comment---here")
+		if !strings.Contains(got, "<!-- invalid- -comment- - -here -->") {
+			t.Errorf("Expected dashes to be separated, got:\n%s", got)
+		}
+	})
+
+	t.Run("single dashes are kept", func(t *testing.T) {
+		got := write(t, "valid comment with single - dash")
+		if !strings.Contains(got, "<!-- valid comment with single - dash -->") {
+			t.Errorf("Expected output to contain valid comment, got:\n%s", got)
 		}
 	})
 }

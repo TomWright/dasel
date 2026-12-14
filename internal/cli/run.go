@@ -18,6 +18,7 @@ type runOpts struct {
 	InFormat          string
 	OutFormat         string
 	Compact           bool
+	StripComments     bool
 	ReturnRoot        bool
 	Unstable          bool
 	Query             string
@@ -56,6 +57,7 @@ func run(o runOpts) ([]byte, error) {
 
 	writerOptions := parsing.DefaultWriterOptions()
 	writerOptions.Compact = o.Compact
+	writerOptions.StripComments = o.StripComments
 	applyWriterFlags(&writerOptions, o.ExtWriteFlags, o.ExtReadWriteFlags)
 
 	writer, err := parsing.Format(o.OutFormat).NewWriter(writerOptions)

@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -154,6 +155,70 @@ func TestGenerator_QuotedNodeName(t *testing.T) {
 	}
 }
 
+// Names that aren't valid bare identifiers in the version written are quoted,
+// and every name is read back as it was.
+func TestGenerator_IdentifierQuoting(t *testing.T) {
+	tests := []struct {
+		name   string
+		v2, v1 string
+	}{
+		{name: "node", v2: `node`, v1: `node`},
+		{name: "#text", v2: `"#text"`, v1: `"#text"`},
+		{name: "a#b", v2: `"a#b"`, v1: `a#b`},
+		{name: "r#x", v2: `"r#x"`, v1: `"r#x"`},
+		{name: "5a", v2: `"5a"`, v1: `"5a"`},
+		{name: "-5", v2: `"-5"`, v1: `"-5"`},
+		{name: ".5", v2: `".5"`, v1: `.5`},
+		{name: "+.5", v2: `"+.5"`, v1: `+.5`},
+		{name: "-.5", v2: `"-.5"`, v1: `-.5`},
+		{name: ".a", v2: `.a`, v1: `.a`},
+		{name: "a.5", v2: `a.5`, v1: `a.5`},
+		{name: "-", v2: `-`, v1: `-`},
+		{name: "-a", v2: `-a`, v1: `-a`},
+		{name: "true", v2: `"true"`, v1: `"true"`},
+		{name: "null", v2: `"null"`, v1: `"null"`},
+		{name: "-inf", v2: `"-inf"`, v1: `"-inf"`},
+		{name: "nan", v2: `"nan"`, v1: `"nan"`},
+		{name: "a\u200eb", v2: `"a\u{200e}b"`, v1: "a\u200eb"},
+		{name: "a b", v2: `"a b"`, v1: `"a b"`},
+	}
+	for _, tc := range tests {
+		for _, version := range []Version{Version2, Version1} {
+			exp := tc.v2
+			if version == Version1 {
+				exp = tc.v1
+			}
+			t.Run(fmt.Sprintf("%q v%d", tc.name, version), func(t *testing.T) {
+				opts := DefaultGenerateOptions()
+				opts.Version = version
+				doc := &Document{Nodes: []*Node{{
+					Name:       tc.name,
+					Type:       tc.name,
+					Properties: []*Property{{Key: tc.name, Value: &Value{Value: int64(1)}}},
+				}}}
+				got, err := GenerateString(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := fmt.Sprintf("(%s)%s %s=1\n", exp, exp, exp); got != want {
+					t.Errorf("expected %q, got %q", want, got)
+				}
+				parsed, err := Parse(got)
+				if err != nil {
+					t.Fatalf("parse %q: %v", got, err)
+				}
+				if len(parsed.Nodes) != 1 || len(parsed.Nodes[0].Properties) != 1 {
+					t.Fatalf("unexpected document read from %q", got)
+				}
+				n := parsed.Nodes[0]
+				if n.Name != tc.name || n.Type != tc.name || n.Properties[0].Key != tc.name {
+					t.Errorf("read %q back as name %q, type %q and key %q", got, n.Name, n.Type, n.Properties[0].Key)
+				}
+			})
+		}
+	}
+}
+
 func TestGenerator_CompactMode(t *testing.T) {
 	doc := &Document{
 		Nodes: []*Node{
@@ -176,6 +241,29 @@ func TestGenerator_CompactMode(t *testing.T) {
 	}
 }
 
+func TestGenerator_CompactModeNodes(t *testing.T) {
+	doc := &Document{
+		Nodes: []*Node{
+			{Name: "a", Arguments: []*Value{{Value: int64(1)}}},
+			{
+				Name: "parent",
+				Children: []*Node{
+					{Name: "child", Arguments: []*Value{{Value: int64(1)}}},
+				},
+			},
+			{Name: "b", Arguments: []*Value{{Value: int64(2)}}},
+		},
+	}
+	result, err := GenerateString(doc, GenerateOptions{Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := "a 1;parent{child 1;};b 2"
+	if result != expected {
+		t.Errorf("expected %q, got %q", expected, result)
+	}
+}
+
 func TestGenerator_StringEscaping(t *testing.T) {
 	doc := &Document{
 		Nodes: []*Node{
@@ -189,6 +277,46 @@ func TestGenerator_StringEscaping(t *testing.T) {
 	expected := `node "hello\nworld"`
 	if strings.TrimSpace(result) != expected {
 		t.Errorf("expected %q, got %q", expected, strings.TrimSpace(result))
+	}
+}
+
+func TestGenerator_StringUnicodeEscaping(t *testing.T) {
+	tests := []struct {
+		in, out string
+	}{
+		{in: "caf\u00e9", out: "\"caf\u00e9\""},
+		{in: "a\x01b", out: `"a\u{1}b"`},
+		{in: "a\x7fb", out: `"a\u{7f}b"`},
+		{in: "a\vb", out: `"a\u{b}b"`},
+		{in: "a\u0085b", out: `"a\u{85}b"`},
+		{in: "a\u200eb", out: `"a\u{200e}b"`},
+		{in: "a\u202eb", out: `"a\u{202e}b"`},
+		{in: "a\u2066b", out: `"a\u{2066}b"`},
+		{in: "a\u2028b\u2029c", out: `"a\u{2028}b\u{2029}c"`},
+		{in: "\ufeffa", out: `"\u{feff}a"`},
+	}
+	for _, tc := range tests {
+		for _, version := range []Version{Version2, Version1} {
+			t.Run(fmt.Sprintf("%q v%d", tc.in, version), func(t *testing.T) {
+				opts := DefaultGenerateOptions()
+				opts.Version = version
+				doc := &Document{Nodes: []*Node{{Name: "node", Arguments: []*Value{{Value: tc.in}}}}}
+				got, err := GenerateString(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := "node " + tc.out + "\n"; got != want {
+					t.Errorf("expected %q, got %q", want, got)
+				}
+				parsed, err := Parse(got)
+				if err != nil {
+					t.Fatalf("parse %q: %v", got, err)
+				}
+				if len(parsed.Nodes) != 1 || len(parsed.Nodes[0].Arguments) != 1 || parsed.Nodes[0].Arguments[0].Value != tc.in {
+					t.Errorf("unexpected document read from %q", got)
+				}
+			})
+		}
 	}
 }
 
