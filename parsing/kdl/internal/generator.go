@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode"
 )
 
 // GenerateOptions controls the output format.
@@ -370,7 +371,10 @@ func isDisallowedCodePoint(r rune) bool {
 	return (r >= 0x200E && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0xFEFF
 }
 
-// quoteString returns a properly escaped KDL quoted string.
+// quoteString returns a properly escaped KDL quoted string. Control
+// characters, the characters version 2 doesn't allow in a document and the
+// line and paragraph separators, which version 2 reads as new lines, are
+// written as unicode escapes, which both versions read.
 func quoteString(s string) string {
 	var sb strings.Builder
 	sb.WriteRune('"')
@@ -391,6 +395,10 @@ func quoteString(s string) string {
 		case '\f':
 			sb.WriteString(`\f`)
 		default:
+			if unicode.IsControl(r) || isDisallowedCodePoint(r) || r == 0x2028 || r == 0x2029 {
+				fmt.Fprintf(&sb, `\u{%x}`, r)
+				continue
+			}
 			sb.WriteRune(r)
 		}
 	}

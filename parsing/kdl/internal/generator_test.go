@@ -179,7 +179,7 @@ func TestGenerator_IdentifierQuoting(t *testing.T) {
 		{name: "null", v2: `"null"`, v1: `"null"`},
 		{name: "-inf", v2: `"-inf"`, v1: `"-inf"`},
 		{name: "nan", v2: `"nan"`, v1: `"nan"`},
-		{name: "a\u200eb", v2: "\"a\u200eb\"", v1: "a\u200eb"},
+		{name: "a\u200eb", v2: `"a\u{200e}b"`, v1: "a\u200eb"},
 		{name: "a b", v2: `"a b"`, v1: `"a b"`},
 	}
 	for _, tc := range tests {
@@ -277,6 +277,46 @@ func TestGenerator_StringEscaping(t *testing.T) {
 	expected := `node "hello\nworld"`
 	if strings.TrimSpace(result) != expected {
 		t.Errorf("expected %q, got %q", expected, strings.TrimSpace(result))
+	}
+}
+
+func TestGenerator_StringUnicodeEscaping(t *testing.T) {
+	tests := []struct {
+		in, out string
+	}{
+		{in: "caf\u00e9", out: "\"caf\u00e9\""},
+		{in: "a\x01b", out: `"a\u{1}b"`},
+		{in: "a\x7fb", out: `"a\u{7f}b"`},
+		{in: "a\vb", out: `"a\u{b}b"`},
+		{in: "a\u0085b", out: `"a\u{85}b"`},
+		{in: "a\u200eb", out: `"a\u{200e}b"`},
+		{in: "a\u202eb", out: `"a\u{202e}b"`},
+		{in: "a\u2066b", out: `"a\u{2066}b"`},
+		{in: "a\u2028b\u2029c", out: `"a\u{2028}b\u{2029}c"`},
+		{in: "\ufeffa", out: `"\u{feff}a"`},
+	}
+	for _, tc := range tests {
+		for _, version := range []Version{Version2, Version1} {
+			t.Run(fmt.Sprintf("%q v%d", tc.in, version), func(t *testing.T) {
+				opts := DefaultGenerateOptions()
+				opts.Version = version
+				doc := &Document{Nodes: []*Node{{Name: "node", Arguments: []*Value{{Value: tc.in}}}}}
+				got, err := GenerateString(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := "node " + tc.out + "\n"; got != want {
+					t.Errorf("expected %q, got %q", want, got)
+				}
+				parsed, err := Parse(got)
+				if err != nil {
+					t.Fatalf("parse %q: %v", got, err)
+				}
+				if len(parsed.Nodes) != 1 || len(parsed.Nodes[0].Arguments) != 1 || parsed.Nodes[0].Arguments[0].Value != tc.in {
+					t.Errorf("unexpected document read from %q", got)
+				}
+			})
+		}
 	}
 }
 
