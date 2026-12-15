@@ -22,7 +22,14 @@ func parseSearch(p *Parser) (ast.Expr, error) {
 		return nil, err
 	}
 
-	return ast.SearchExpr{
+	searchExpr := ast.SearchExpr{
 		Expr: expr,
-	}, nil
+	}
+
+	res, err := parseFollowingSymbol(p, searchExpr)
+	if err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }

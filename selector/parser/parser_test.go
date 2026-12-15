@@ -158,6 +158,73 @@ func TestParser_Parse_HappyPath(t *testing.T) {
 				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
 			),
 		}.run)
+		t.Run("chained with func", happyTestCase{
+			input: "reverse($this)[0]",
+			expected: ast.ChainExprs(
+				ast.CallExpr{
+					Function: "reverse",
+					Args:     ast.Expressions{ast.VariableExpr{Name: "this"}},
+				},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
+		t.Run("chained with func range", happyTestCase{
+			input: "reverse($this)[1:2]",
+			expected: ast.ChainExprs(
+				ast.CallExpr{
+					Function: "reverse",
+					Args:     ast.Expressions{ast.VariableExpr{Name: "this"}},
+				},
+				ast.RangeExpr{Start: ast.NumberIntExpr{Value: 1}, End: ast.NumberIntExpr{Value: 2}},
+			),
+		}.run)
+		t.Run("chained with sortBy", happyTestCase{
+			input: "sortBy(age)[0]",
+			expected: ast.ChainExprs(
+				ast.SortByExpr{
+					Expr: ast.PropertyExpr{Property: ast.StringExpr{Value: "age"}},
+				},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
+		t.Run("chained with sortBy desc", happyTestCase{
+			input: "sortBy(age, desc)[0]",
+			expected: ast.ChainExprs(
+				ast.SortByExpr{
+					Expr:       ast.PropertyExpr{Property: ast.StringExpr{Value: "age"}},
+					Descending: true,
+				},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
+		t.Run("chained with search", happyTestCase{
+			input: `search(has("x"))[0]`,
+			expected: ast.ChainExprs(
+				ast.SearchExpr{
+					Expr: ast.CallExpr{
+						Function: "has",
+						Args:     ast.Expressions{ast.StringExpr{Value: "x"}},
+					},
+				},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
+		t.Run("chained with each", happyTestCase{
+			input: "each($this)[0]",
+			expected: ast.ChainExprs(
+				ast.EachExpr{
+					Expr: ast.VariableExpr{Name: "this"},
+				},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
+		t.Run("chained with group", happyTestCase{
+			input: "($this)[0]",
+			expected: ast.ChainExprs(
+				ast.VariableExpr{Name: "this"},
+				ast.PropertyExpr{Property: ast.NumberIntExpr{Value: 0}},
+			),
+		}.run)
 		t.Run("root array", func(t *testing.T) {
 			t.Run("index", happyTestCase{
 				input: "$this[1]",
