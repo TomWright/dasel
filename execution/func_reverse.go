@@ -11,7 +11,10 @@ import (
 var FuncReverse = NewFunc(
 	"reverse",
 	func(ctx context.Context, data *model.Value, args model.Values) (*model.Value, error) {
-		arg := args[0]
+		arg := data
+		if len(args) == 1 {
+			arg = args[0]
+		}
 
 		switch arg.Type() {
 		case model.TypeString:
@@ -22,5 +25,5 @@ var FuncReverse = NewFunc(
 			return nil, fmt.Errorf("reverse expects a slice or string, got %s", arg.Type())
 		}
 	},
-	ValidateArgsExactly(1),
+	ValidateArgsMax(1),
 )
