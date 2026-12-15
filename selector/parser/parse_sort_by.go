@@ -34,7 +34,7 @@ func parseSortBy(p *Parser) (ast.Expr, error) {
 
 	if p.current().IsKind(lexer.CloseParen) {
 		p.advance()
-		return res, nil
+		return parseFollowingSymbol(p, res)
 	}
 
 	if err := p.expect(lexer.Comma); err != nil {
@@ -56,5 +56,5 @@ func parseSortBy(p *Parser) (ast.Expr, error) {
 	}
 	p.advance()
 
-	return res, nil
+	return parseFollowingSymbol(p, res)
 }

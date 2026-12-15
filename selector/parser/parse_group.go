@@ -11,11 +11,21 @@ func parseGroup(p *Parser) (ast.Expr, error) {
 	}
 	p.advance() // skip the open paren
 
-	return p.parseExpressions(
+	expr, err := p.parseExpressions(
 		[]lexer.TokenKind{lexer.CloseParen},
 		[]lexer.TokenKind{},
 		true,
 		bpDefault,
 		true,
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := parseFollowingSymbol(p, expr)
+	if err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }

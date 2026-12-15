@@ -20,10 +20,18 @@ func parseFunc(p *Parser) (ast.Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ast.CallExpr{
+
+	callExpr := ast.CallExpr{
 		Function: token.Value,
 		Args:     args,
-	}, nil
+	}
+
+	res, err := parseFollowingSymbol(p, callExpr)
+	if err != nil {
+		return nil, err
+	}
+
+	return res, nil
 }
 
 func parseArgs(p *Parser) (ast.Expressions, error) {
