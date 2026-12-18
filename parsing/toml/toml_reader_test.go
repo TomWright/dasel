@@ -267,7 +267,10 @@ color = "red"
 
 [[products]]
 name = "Screwdriver"
-sku = 12341234`), func() *model.Value {
+sku = 12341234
+
+[products.appearance]
+color = "blue"`), func() *model.Value {
 		res := model.NewMapValue()
 		products := model.NewSliceValue()
 		hammer := model.NewMapValue()
@@ -280,6 +283,9 @@ sku = 12341234`), func() *model.Value {
 		screwdriver := model.NewMapValue()
 		_ = screwdriver.SetMapKey("name", model.NewStringValue("Screwdriver"))
 		_ = screwdriver.SetMapKey("sku", model.NewIntValue(12341234))
+		appearance = model.NewMapValue()
+		_ = appearance.SetMapKey("color", model.NewStringValue("blue"))
+		_ = screwdriver.SetMapKey("appearance", appearance)
 		_ = products.Append(screwdriver)
 		_ = res.SetMapKey("products", products)
 		return res
@@ -411,9 +417,8 @@ func TestTomlReader_EdgeCases(t *testing.T) {
 		}
 	})
 
-	// repeated table headers should merge keys
-	t.Run("repeated explicit table headers merge", func(t *testing.T) {
-		src := []byte("[t]\na = 1\n[t]\nb = 2")
+	t.Run("explicit header for implicit parent", func(t *testing.T) {
+		src := []byte("[t.a]\nx = 1\n[t]\nb = 2")
 		r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
 		if err != nil {
 			t.Fatalf("unexpected error creating reader: %v", err)
@@ -434,9 +439,8 @@ func TestTomlReader_EdgeCases(t *testing.T) {
 		}
 	})
 
-	// inline table then explicit table should merge
-	t.Run("inline table then explicit header merges", func(t *testing.T) {
-		src := []byte("t = {a = 1}\n[t]\nb = 2")
+	t.Run("dotted siblings and a quoted key", func(t *testing.T) {
+		src := []byte("\"t.a\" = 1\nt.a = 2\nt.b = 3\n[t.c]\nx = 4")
 		r, err := toml.TOML.NewReader(parsing.DefaultReaderOptions())
 		if err != nil {
 			t.Fatalf("unexpected error creating reader: %v", err)
@@ -454,6 +458,12 @@ func TestTomlReader_EdgeCases(t *testing.T) {
 		}
 		if b, err := m.GetMapKey("b"); err != nil || b == nil {
 			t.Fatalf("expected b in t: %v", err)
+		}
+		if _, err := m.GetMapKey("c"); err != nil {
+			t.Fatalf("missing subtable t.c: %v", err)
+		}
+		if _, err := val.GetMapKey("t.a"); err != nil {
+			t.Fatalf("missing literal key t.a: %v", err)
 		}
 	})
 
@@ -668,8 +678,8 @@ func TestTomlReader_InvalidDocuments(t *testing.T) {
 		return err
 	}
 
-	// Each of these used to read as an empty or partial document with no error.
 	for _, input := range []string{
+		// Syntax errors used to return an empty or partial document.
 		"invalid-hex-2 = 0xgabba00f1",
 		"[[agencies]] owner = \"S Cjelli\"",
 		"first = \"Tom\" last = \"Preston-Werner\"",
@@ -679,6 +689,21 @@ func TestTomlReader_InvalidDocuments(t *testing.T) {
 		"a = [1, 2",
 		"a = { b = 1",
 		"= 1",
+
+		// Duplicate definitions used to overwrite values or merge tables.
+		"a = 1\na = 2",
+		"a = 1\n\"a\" = 2",
+		"a.b = 1\na.b = 2",
+		"a.b = 1\n[a]\nb = 2",
+		"a.b = 1\n[a]\nc = 2",
+		"[a.b]\n[a]\nb.c = 1",
+		"[t]\na = 1\n[t]\nb = 2",
+		"[[t]]\nb = 2\n[t]\na = 1",
+		"t = []\n[[t]]",
+		"t = [{a = 1}]\n[t.b]",
+		"t = {a = 1, a = 2}",
+		"t = {a = 1}\n[t]\nb = 2",
+		"t = {a = 1}\nt.b = 2",
 	} {
 		t.Run(input, func(t *testing.T) {
 			_ = read(t, input)

@@ -30,6 +30,7 @@ const (
 	tomlTableStyleStandard = "standard"
 	tomlTableStyleArray    = "array"
 	tomlTableStyleInline   = "inline"
+	tomlTableStyleDotted   = "dotted"
 
 	// tomlDateTimeKey marks a string read from a TOML date, time or datetime,
 	// so the writer can write it back as one instead of as a quoted string.
@@ -44,8 +45,7 @@ func (j *tomlReader) Read(data []byte) (*model.Value, error) {
 	p.Reset(data)
 
 	root := model.NewMapValue()
-
-	var active *model.Value
+	active := root
 
 	for p.NextExpression() {
 		expr := p.Expression()
@@ -58,14 +58,8 @@ func (j *tomlReader) Read(data []byte) (*model.Value, error) {
 			if err != nil {
 				return nil, err
 			}
-			if active != nil {
-				if err := setDottedKey(root, active, keyParts, val); err != nil {
-					return nil, err
-				}
-			} else {
-				if err := setDottedKey(root, nil, keyParts, val); err != nil {
-					return nil, err
-				}
+			if err := setDottedKey(active, keyParts, val); err != nil {
+				return nil, err
 			}
 
 		case unstable.Table:
@@ -73,9 +67,12 @@ func (j *tomlReader) Read(data []byte) (*model.Value, error) {
 			if err != nil {
 				return nil, err
 			}
-			m, err := ensureMapAt(root, parts)
+			m, err := ensureMapAt(root, parts, false)
 			if err != nil {
 				return nil, err
+			}
+			if _, defined := m.MetadataValue(tomlTableStyleKey); defined {
+				return nil, fmt.Errorf("table %q already defined", parts[len(parts)-1])
 			}
 			// Record table header parts and quoting info on the map so the writer
 			// can reproduce the header exactly if needed.
@@ -242,30 +239,21 @@ func extractKeyFromTableNode(p *unstable.Parser, n *unstable.Node) ([]string, []
 	return parts, quoted, nil
 }
 
-// ensureMapAt ensures a map exists at the dotted path under root and returns it.
-func ensureMapAt(root *model.Value, path []string) (*model.Value, error) {
-	if len(path) == 0 {
-		return root, nil
-	}
+// The parent in [a.b] is implicit, so [a] can still define it. A dotted key
+// like a.b = 1 defines its parent, allowing a.c = 2 but ruling out [a].
+func ensureMapAt(root *model.Value, path []string, dotted bool) (*model.Value, error) {
 	cur := root
 	for _, seg := range path {
-		exists, err := cur.MapKeyExists(seg)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			m := model.NewMapValue()
-			if err := cur.SetMapKey(seg, m); err != nil {
+		next, err := cur.GetMapKey(seg)
+		if errors.As(err, &model.MapKeyNotFound{}) {
+			next = model.NewMapValue()
+			if err := cur.SetMapKey(seg, next); err != nil {
 				return nil, err
 			}
-			cur = m
-			continue
-		}
-		next, err := cur.GetMapKey(seg)
-		if err != nil {
+		} else if err != nil {
 			return nil, err
 		}
-		if next.IsSlice() {
+		if !dotted && isArrayOfTables(next) {
 			sliceLen, err := next.Len()
 			if err != nil {
 				return nil, err
@@ -278,9 +266,22 @@ func ensureMapAt(root *model.Value, path []string) (*model.Value, error) {
 		if !next.IsMap() {
 			return nil, fmt.Errorf("conflicting types at path '%s': expected map", seg)
 		}
+		style, defined := next.MetadataValue(tomlTableStyleKey)
+		if style == tomlTableStyleInline || (dotted && defined && style != tomlTableStyleDotted) {
+			return nil, fmt.Errorf("table %q already defined", seg)
+		}
+		if dotted && !defined {
+			next.SetMetadataValue(tomlTableStyleKey, tomlTableStyleDotted)
+		}
 		cur = next
 	}
 	return cur, nil
+}
+
+// Only arrays created by [[...]] can be extended or traversed by later headers.
+func isArrayOfTables(v *model.Value) bool {
+	style, _ := v.MetadataValue(tomlTableStyleKey)
+	return v.IsSlice() && style == tomlTableStyleArray
 }
 
 // ensureSliceAt ensures a slice exists at the dotted path under root and returns it.
@@ -290,7 +291,7 @@ func ensureSliceAt(root *model.Value, path []string) (*model.Value, error) {
 	}
 	parentPath := path[:len(path)-1]
 	finalSeg := path[len(path)-1]
-	parent, err := ensureMapAt(root, parentPath)
+	parent, err := ensureMapAt(root, parentPath, false)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +301,7 @@ func ensureSliceAt(root *model.Value, path []string) (*model.Value, error) {
 	}
 	if !exists {
 		s := model.NewSliceValue()
+		s.SetMetadataValue(tomlTableStyleKey, tomlTableStyleArray)
 		if err := parent.SetMapKey(finalSeg, s); err != nil {
 			return nil, err
 		}
@@ -309,39 +311,30 @@ func ensureSliceAt(root *model.Value, path []string) (*model.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !v.IsSlice() {
-		return nil, fmt.Errorf("conflicting types at path '%s': expected slice", finalSeg)
+	if !isArrayOfTables(v) {
+		return nil, fmt.Errorf("conflicting types at path '%s': expected array of tables", finalSeg)
 	}
 	return v, nil
 }
 
-// setDottedKey sets a value at a (possibly dotted) key within the given container (creating intermediate maps).
-// If active is non-nil, it is the current table object to set keys relative to; root is only used when active is nil to
-// create implicit parent maps on the root.
-func setDottedKey(root, active *model.Value, parts []string, val *model.Value) error {
+// setDottedKey defines a key relative to the current table.
+func setDottedKey(table *model.Value, parts []string, val *model.Value) error {
 	if len(parts) == 0 {
 		return fmt.Errorf("empty key")
 	}
-	// If active table provided, we should set relative to it. But parts may be dotted (i.e., multiple segments).
-	if active != nil {
-		if len(parts) == 1 {
-			return active.SetMapKey(parts[0], val)
-		}
-		parent, err := ensureMapAt(active, parts[:len(parts)-1])
-		if err != nil {
-			return err
-		}
-		return parent.SetMapKey(parts[len(parts)-1], val)
-	}
-	// No active table: set on root
-	if len(parts) == 1 {
-		return root.SetMapKey(parts[0], val)
-	}
-	parent, err := ensureMapAt(root, parts[:len(parts)-1])
+	parent, err := ensureMapAt(table, parts[:len(parts)-1], true)
 	if err != nil {
 		return err
 	}
-	return parent.SetMapKey(parts[len(parts)-1], val)
+	key := parts[len(parts)-1]
+	exists, err := parent.MapKeyExists(key)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return fmt.Errorf("key %q already defined", key)
+	}
+	return parent.SetMapKey(key, val)
 }
 
 func (j *tomlReader) readInlineTable(p *unstable.Parser, n *unstable.Node) (string, *model.Value, error) {
@@ -358,7 +351,7 @@ func (j *tomlReader) readInlineTable(p *unstable.Parser, n *unstable.Node) (stri
 			if err != nil {
 				return "", nil, err
 			}
-			if err := setDottedKey(res, nil, kparts, v); err != nil {
+			if err := setDottedKey(res, kparts, v); err != nil {
 				return "", nil, err
 			}
 		default:
@@ -370,7 +363,7 @@ func (j *tomlReader) readInlineTable(p *unstable.Parser, n *unstable.Node) (stri
 			if key == "" {
 				return "", nil, fmt.Errorf("missing key in inline table child")
 			}
-			if err := res.SetMapKey(key, val); err != nil {
+			if err := setDottedKey(res, []string{key}, val); err != nil {
 				return "", nil, err
 			}
 		}
