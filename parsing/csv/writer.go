@@ -21,6 +21,17 @@ func (j *csvWriter) Write(value *model.Value) ([]byte, error) {
 	w := csv.NewWriter(buf)
 	w.Comma = j.separator
 
+	writeRecord := func(fields []string) error {
+		// The CSV reader skips blank lines. Quote a lone empty field so
+		// the record survives, flushing any buffered records before it.
+		if len(fields) == 1 && fields[0] == "" {
+			w.Flush()
+			buf.WriteString(`""`)
+			return w.Write(nil) // Let the writer add the line ending.
+		}
+		return w.Write(fields)
+	}
+
 	// Rows may have different keys, so the header is every key in first-seen order.
 	var headers []string
 	seen := make(map[string]struct{})
@@ -43,7 +54,7 @@ func (j *csvWriter) Write(value *model.Value) ([]byte, error) {
 
 	if err := value.RangeSlice(func(i int, row *model.Value) error {
 		if i == 0 {
-			if err := w.Write(headers); err != nil {
+			if err := writeRecord(headers); err != nil {
 				return fmt.Errorf("error writing headers: %w", err)
 			}
 		}
@@ -73,7 +84,7 @@ func (j *csvWriter) Write(value *model.Value) ([]byte, error) {
 			values = append(values, csvVal)
 		}
 
-		if err := w.Write(values); err != nil {
+		if err := writeRecord(values); err != nil {
 			return fmt.Errorf("error writing row: %w", err)
 		}
 
