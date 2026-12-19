@@ -103,3 +103,32 @@ func TestCsvWriter_RowsWithDifferentKeys(t *testing.T) {
 		t.Errorf("expected %q, got %q", exp, got)
 	}
 }
+
+func TestCsvWriter_SingleEmptyField(t *testing.T) {
+	r, err := csv.CSV.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := csv.CSV.NewWriter(parsing.DefaultWriterOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, input := range []string{
+		"name\nAlice\n\"\"\nBob\n",
+		"\"\"\nvalue\n",
+		"a,b\n,\n",
+	} {
+		rows, err := r.Read([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Write(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != input {
+			t.Errorf("expected %q, got %q", input, got)
+		}
+	}
+}
