@@ -34,6 +34,10 @@ func TestFuncToInt(t *testing.T) {
 		s:   `toInt("0b11")`,
 		out: model.NewIntValue(3),
 	}.run)
+	t.Run("string with underscores", testCase{
+		s:   `toInt("1_000")`,
+		out: model.NewIntValue(1000),
+	}.run)
 	t.Run("int", testCase{
 		s:   `toInt(1)`,
 		out: model.NewIntValue(1),
