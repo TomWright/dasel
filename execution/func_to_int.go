@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
 )
@@ -19,7 +20,16 @@ var FuncToInt = NewFunc(
 				return nil, err
 			}
 
-			i, err := strconv.ParseInt(stringValue, 0, 64)
+			// Base 0 accepts the 0x, 0o and 0b prefixes, but it also reads a
+			// bare leading zero as octal. Read "010" as 10, as the selector
+			// parser and the YAML reader do.
+			base := 0
+			digits := strings.TrimLeft(stringValue, "+-")
+			if len(digits) > 1 && digits[0] == '0' && digits[1] >= '0' && digits[1] <= '9' {
+				base = 10
+			}
+
+			i, err := strconv.ParseInt(stringValue, base, 64)
 			if err != nil {
 				return nil, err
 			}

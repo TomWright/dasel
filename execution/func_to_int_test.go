@@ -10,6 +10,30 @@ func TestFuncToInt(t *testing.T) {
 		s:   `toInt("2")`,
 		out: model.NewIntValue(2),
 	}.run)
+	t.Run("string with leading zero", testCase{
+		s:   `toInt("010")`,
+		out: model.NewIntValue(10),
+	}.run)
+	t.Run("string with leading zero and non-octal digit", testCase{
+		s:   `toInt("08")`,
+		out: model.NewIntValue(8),
+	}.run)
+	t.Run("negative string with leading zero", testCase{
+		s:   `toInt("-010")`,
+		out: model.NewIntValue(-10),
+	}.run)
+	t.Run("hex string", testCase{
+		s:   `toInt("0x10")`,
+		out: model.NewIntValue(16),
+	}.run)
+	t.Run("octal string", testCase{
+		s:   `toInt("0o10")`,
+		out: model.NewIntValue(8),
+	}.run)
+	t.Run("binary string", testCase{
+		s:   `toInt("0b11")`,
+		out: model.NewIntValue(3),
+	}.run)
 	t.Run("int", testCase{
 		s:   `toInt(1)`,
 		out: model.NewIntValue(1),
