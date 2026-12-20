@@ -129,6 +129,22 @@ func TestBinary(t *testing.T) {
 				s:   `"hello world" !~ r/helloworld/`,
 				out: model.NewBoolValue(true),
 			}.run)
+			t.Run("like after and", testCase{
+				s:   `1 == 1 && "hello world" =~ r/ello/`,
+				out: model.NewBoolValue(true),
+			}.run)
+			t.Run("not like after or", testCase{
+				s:   `1 == 2 || "hello world" !~ r/helloworld/`,
+				out: model.NewBoolValue(true),
+			}.run)
+			t.Run("like after coalesce", testCase{
+				s:   `"xyz" ?? "" =~ r/b/`,
+				out: model.NewBoolValue(false),
+			}.run)
+			t.Run("not like after coalesce", testCase{
+				s:   `"xyz" ?? "" !~ r/b/`,
+				out: model.NewBoolValue(true),
+			}.run)
 		})
 
 		t.Run("variables", func(t *testing.T) {

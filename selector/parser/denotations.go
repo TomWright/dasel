@@ -36,6 +36,7 @@ const (
 	bpAssignment
 	bpTernary
 	bpLogical
+	bpLike
 	bpEarlyLogical
 	bpRelational
 	bpAdditive
@@ -74,10 +75,11 @@ var tokenBindingPowers = map[lexer.TokenKind]bindingPower{
 	lexer.LessThan:           bpRelational,
 	lexer.LessThanOrEqual:    bpRelational,
 
-	lexer.And:     bpLogical,
-	lexer.Or:      bpLogical,
-	lexer.Like:    bpLogical,
-	lexer.NotLike: bpLogical,
+	lexer.Like:    bpLike,
+	lexer.NotLike: bpLike,
+
+	lexer.And: bpLogical,
+	lexer.Or:  bpLogical,
 
 	lexer.DoubleQuestionMark: bpEarlyLogical,
 
