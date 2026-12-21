@@ -103,6 +103,18 @@ func TestTokenizer_Parse(t *testing.T) {
 		},
 	}.run)
 
+	t.Run("keywords followed by an underscore are symbols", testCase{
+		in: `true_x null_v map_a if_y each_z count_total`,
+		out: []lexer.TokenKind{
+			lexer.Symbol,
+			lexer.Symbol,
+			lexer.Symbol,
+			lexer.Symbol,
+			lexer.Symbol,
+			lexer.Symbol,
+		},
+	}.run)
+
 	t.Run("regex", testCase{
 		in: `r/asd/ r/hello there/`,
 		out: []lexer.TokenKind{

@@ -83,6 +83,14 @@ func TestExecuteSelector_HappyPath(t *testing.T) {
 			s:   `名前`,
 			out: model.NewStringValue("Tom"),
 		}.run)
+		t.Run("property starting with a keyword and an underscore", testCase{
+			in: model.NewValue(orderedmap.NewMap().
+				Set("map_name", "a").
+				Set("null_ok", "b").
+				Set("true_value", "c")),
+			s:   `map_name + null_ok + true_value`,
+			out: model.NewStringValue("abc"),
+		}.run)
 		t.Run("concat with grouping", testCase{
 			in:  inputMap(),
 			s:   `title + " " + (name.first) + " " + (name.last)`,
