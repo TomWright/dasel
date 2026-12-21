@@ -269,8 +269,8 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 				}
 			}
 
-			if pos+(l) < p.srcLen && (unicode.IsLetter(rune(p.src[pos+l])) || unicode.IsDigit(rune(p.src[pos+l]))) {
-				// There is a follow letter or digit.
+			if pos+(l) < p.srcLen && (unicode.IsLetter(p.src[pos+l]) || unicode.IsDigit(p.src[pos+l]) || p.src[pos+l] == '_') {
+				// The keyword is the start of a longer symbol, e.g. map_name.
 				return nil
 			}
 
