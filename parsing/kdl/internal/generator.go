@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -175,9 +176,9 @@ func (g *generator) writeValue(v *Value) error {
 				return err
 			}
 		} else {
-			s := fmt.Sprintf("%g", val)
+			s := strconv.FormatFloat(val, 'f', -1, 64)
 			// Ensure there's a decimal point so it's clearly a float
-			if !strings.Contains(s, ".") && !strings.Contains(s, "e") && !strings.Contains(s, "E") {
+			if !strings.Contains(s, ".") {
 				s += ".0"
 			}
 			if _, err := fmt.Fprint(g.w, s); err != nil {

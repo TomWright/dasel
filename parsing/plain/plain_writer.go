@@ -55,7 +55,7 @@ func scalarToString(value *model.Value) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%g", f), nil
+		return parsing.FormatFloat(f), nil
 	case model.TypeBool:
 		b, err := value.BoolValue()
 		if err != nil {

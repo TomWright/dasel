@@ -188,6 +188,39 @@ func Test_valueToString(t *testing.T) {
 		}
 	})
 
+	t.Run("large float uses decimal format", func(t *testing.T) {
+		v := model.NewFloatValue(1234567.89)
+		result, err := valueToString(v)
+		if err != nil {
+			t.Errorf("Unexpected error for large float value: %s", err)
+		}
+		if result != "1234567.89" {
+			t.Errorf("Expected '1234567.89', got: %q", result)
+		}
+	})
+
+	t.Run("very large float uses decimal format", func(t *testing.T) {
+		v := model.NewFloatValue(10000000000.1)
+		result, err := valueToString(v)
+		if err != nil {
+			t.Errorf("Unexpected error for very large float value: %s", err)
+		}
+		if result != "10000000000.1" {
+			t.Errorf("Expected '10000000000.1', got: %q", result)
+		}
+	})
+
+	t.Run("small float uses decimal format", func(t *testing.T) {
+		v := model.NewFloatValue(0.00001)
+		result, err := valueToString(v)
+		if err != nil {
+			t.Errorf("Unexpected error for small float value: %s", err)
+		}
+		if result != "0.00001" {
+			t.Errorf("Expected '0.00001', got: %q", result)
+		}
+	})
+
 	t.Run("bool value true", func(t *testing.T) {
 		v := model.NewBoolValue(true)
 		result, err := valueToString(v)
