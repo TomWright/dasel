@@ -65,3 +65,16 @@ service {
 `,
 	}.run)
 }
+
+func TestHclWriter_EmptyList(t *testing.T) {
+	t.Run("top level", readWriteTestCase{
+		in: `ports = []
+`,
+	}.run)
+	t.Run("in a block", readWriteTestCase{
+		in: `service {
+  depends_on = []
+}
+`,
+	}.run)
+}
