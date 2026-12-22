@@ -25,8 +25,10 @@ var FuncToInt = NewFunc(
 			// parser and the YAML reader do.
 			base := 0
 			digits := strings.TrimLeft(stringValue, "+-")
-			if len(digits) > 1 && digits[0] == '0' && digits[1] >= '0' && digits[1] <= '9' {
+			if len(digits) > 1 && digits[0] == '0' && (digits[1] == '_' || digits[1] >= '0' && digits[1] <= '9') {
 				base = 10
+				// Underscores are only accepted with base 0.
+				stringValue = strings.ReplaceAll(stringValue, "_", "")
 			}
 
 			i, err := strconv.ParseInt(stringValue, base, 64)

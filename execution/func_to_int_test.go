@@ -38,6 +38,18 @@ func TestFuncToInt(t *testing.T) {
 		s:   `toInt("1_000")`,
 		out: model.NewIntValue(1000),
 	}.run)
+	t.Run("string with leading zero and underscores", testCase{
+		s:   `toInt("01_000")`,
+		out: model.NewIntValue(1000),
+	}.run)
+	t.Run("string with underscore after leading zero", testCase{
+		s:   `toInt("0_10")`,
+		out: model.NewIntValue(10),
+	}.run)
+	t.Run("negative string with leading zero and underscores", testCase{
+		s:   `toInt("-01_0")`,
+		out: model.NewIntValue(-10),
+	}.run)
 	t.Run("int", testCase{
 		s:   `toInt(1)`,
 		out: model.NewIntValue(1),
