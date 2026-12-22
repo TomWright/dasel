@@ -350,7 +350,7 @@ func valueToString(v *model.Value) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%g", i), nil
+		return parsing.FormatFloat(i), nil
 	case model.TypeBool:
 		i, err := v.BoolValue()
 		if err != nil {

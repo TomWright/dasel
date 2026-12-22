@@ -117,6 +117,26 @@ func TestGenerator_Float(t *testing.T) {
 	}
 }
 
+func TestGenerator_FloatDecimalFormat(t *testing.T) {
+	doc := &Document{
+		Nodes: []*Node{
+			{Name: "node", Arguments: []*Value{
+				{Value: float64(1234567.89)},
+				{Value: float64(10000000000.1)},
+				{Value: float64(0.00001)},
+				{Value: float64(1000)},
+			}},
+		},
+	}
+	result, err := GenerateString(doc, DefaultGenerateOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(result) != "node 1234567.89 10000000000.1 0.00001 1000.0" {
+		t.Errorf("expected decimal floats, got %q", strings.TrimSpace(result))
+	}
+}
+
 func TestGenerator_TypeAnnotation(t *testing.T) {
 	doc := &Document{
 		Nodes: []*Node{

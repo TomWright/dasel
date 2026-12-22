@@ -40,6 +40,27 @@ func TestValueToString(t *testing.T) {
 			exp: "1.234",
 		},
 		{
+			desc: "large float uses decimal format",
+			in: func() (*model.Value, error) {
+				return model.NewFloatValue(1234567.89), nil
+			},
+			exp: "1234567.89",
+		},
+		{
+			desc: "very large float uses decimal format",
+			in: func() (*model.Value, error) {
+				return model.NewFloatValue(10000000000.1), nil
+			},
+			exp: "10000000000.1",
+		},
+		{
+			desc: "small float uses decimal format",
+			in: func() (*model.Value, error) {
+				return model.NewFloatValue(0.00001), nil
+			},
+			exp: "0.00001",
+		},
+		{
 			desc: "null",
 			in: func() (*model.Value, error) {
 				return model.NewNullValue(), nil
