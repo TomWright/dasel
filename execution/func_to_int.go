@@ -27,7 +27,11 @@ var FuncToInt = NewFunc(
 			digits := strings.TrimLeft(stringValue, "+-")
 			if len(digits) > 1 && digits[0] == '0' && (digits[1] == '_' || digits[1] >= '0' && digits[1] <= '9') {
 				base = 10
-				// Underscores are only accepted with base 0.
+				// Underscores are only accepted with base 0. Remove them here,
+				// but still reject the ones base 0 would.
+				if strings.Contains(stringValue, "__") || strings.HasSuffix(stringValue, "_") {
+					return nil, fmt.Errorf("invalid integer %q", stringValue)
+				}
 				stringValue = strings.ReplaceAll(stringValue, "_", "")
 			}
 

@@ -1,8 +1,10 @@
 package execution_test
 
 import (
-	"github.com/tomwright/dasel/v3/model"
 	"testing"
+
+	"github.com/tomwright/dasel/v3/execution"
+	"github.com/tomwright/dasel/v3/model"
 )
 
 func TestFuncToInt(t *testing.T) {
@@ -62,4 +64,15 @@ func TestFuncToInt(t *testing.T) {
 		s:   `toInt(true)`,
 		out: model.NewIntValue(1),
 	}.run)
+}
+
+func TestFuncToInt_InvalidUnderscores(t *testing.T) {
+	for _, in := range []string{"01_", "0_", "0__1", "01__0", "-01_"} {
+		t.Run(in, func(t *testing.T) {
+			got, err := execution.ExecuteSelector(t.Context(), `toInt("`+in+`")`, model.NewNullValue(), execution.NewOptions())
+			if err == nil {
+				t.Fatalf("expected an error, got %v", got)
+			}
+		})
+	}
 }
