@@ -62,6 +62,11 @@ jobs:
             artifact_name: dasel_linux_arm32
             test_version: false
             test_execution: false
+          - os: linux
+            arch: loong64
+            artifact_name: dasel_linux_loong64
+            test_version: false
+            test_execution: false
         exclude:
           - os: darwin
             arch: 386

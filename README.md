@@ -69,6 +69,13 @@ curl -sSLf https://github.com/TomWright/dasel/releases/latest/download/dasel_lin
 sudo mv ./dasel /usr/local/bin/dasel
 ```
 
+#### Linux (loongarch64 / loong64, e.g. Loongnix, deepin)
+
+```sh
+curl -sSLf https://github.com/TomWright/dasel/releases/latest/download/dasel_linux_loong64 -o dasel && chmod +x dasel
+sudo mv ./dasel /usr/local/bin/dasel
+```
+
 #### macOS (Apple Silicon / arm64)
 
 ```sh
@@ -93,6 +100,7 @@ Each release provides standalone binaries and gzip archives for supported operat
 | Linux | AMD64 | `x86_64`, `amd64` | `dasel_linux_amd64` |
 | Linux | ARM32 | `armv7l`, `armv6l`, `arm` | `dasel_linux_arm32` |
 | Linux | 386 | `i386`, `i686` | `dasel_linux_386` |
+| Linux | LoongArch64 | `loongarch64`, `loong64` | `dasel_linux_loong64` |
 | macOS | ARM64 | `arm64`, `aarch64` | `dasel_darwin_arm64` |
 | macOS | AMD64 | `x86_64` | `dasel_darwin_amd64` |
 | Windows | AMD64 | `x86_64`, `amd64` | `dasel_windows_amd64.exe` |
