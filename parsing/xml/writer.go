@@ -251,6 +251,11 @@ func (j *xmlWriter) buildChildrenOrdered(kvs []model.KeyValue, el *xmlElement, c
 		}
 	}
 
+	totals := make(map[string]int, len(childValues))
+	for _, name := range childOrder {
+		totals[name]++
+	}
+
 	counters := make(map[string]int, len(childValues))
 	seen := make(map[string]bool, len(childValues))
 
@@ -269,20 +274,25 @@ func (j *xmlWriter) buildChildrenOrdered(kvs []model.KeyValue, el *xmlElement, c
 		if childVal.Type() == model.TypeSlice {
 			// SliceLen error is impossible after TypeSlice type check above.
 			sliceLen, _ := childVal.SliceLen()
-			if index >= sliceLen {
-				// Counter overflow (more metadata entries than actual values), skip.
-				continue
+			end := index + 1
+			if end == totals[name] {
+				// Last position known for this name. Items added since the
+				// document was read have no position, so emit them here.
+				end = sliceLen
 			}
-			item, sliceErr := childVal.GetSliceIndex(index)
-			if sliceErr != nil {
-				// Should not happen after bounds check; skip gracefully if model is inconsistent.
-				continue
+			// The slice may also be shorter than the metadata after a mutation.
+			for i := index; i < min(end, sliceLen); i++ {
+				item, sliceErr := childVal.GetSliceIndex(i)
+				if sliceErr != nil {
+					// Should not happen after bounds check; skip gracefully if model is inconsistent.
+					continue
+				}
+				childEl, childErr := j.toElement(name, item)
+				if childErr != nil {
+					return fmt.Errorf("failed to convert child element %q to element: %w", name, childErr)
+				}
+				el.appendChild(childEl)
 			}
-			childEl, childErr := j.toElement(name, item)
-			if childErr != nil {
-				return fmt.Errorf("failed to convert child element %q to element: %w", name, childErr)
-			}
-			el.appendChild(childEl)
 		} else {
 			if index >= 1 {
 				// Scalar value, can only be emitted once.
