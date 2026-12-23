@@ -86,6 +86,46 @@ func TestRun(t *testing.T) {
 		stdout: []byte("key1: [value1, value2, value3, value4, value5]\nkey2: value7\n"),
 	}))
 
+	t.Run("YAML with unquoted number keys", func(t *testing.T) {
+		in := []byte(`openapi: 3.0.3
+info:
+    title: Pets
+paths:
+    /pets:
+        get:
+            responses:
+                200:
+                    description: ok
+                404:
+                    description: missing
+`)
+		t.Run("select another field", runTest(testCase{
+			args:   []string{"-i", "yaml", "info.title"},
+			in:     in,
+			stdout: []byte("Pets\n"),
+		}))
+		t.Run("edit another field", runTest(testCase{
+			args:   []string{"-i", "yaml", "--root", `info.title = "Dogs"`},
+			in:     in,
+			stdout: bytes.Replace(in, []byte("Pets"), []byte("Dogs"), 1),
+		}))
+		t.Run("edit the value of a number key", runTest(testCase{
+			args:   []string{"-i", "yaml", "--root", `tcp["8080"] = "new:80"`},
+			in:     []byte("tcp:\n    8080: old:80\n    9000: api:9000\n"),
+			stdout: []byte("tcp:\n    8080: new:80\n    9000: api:9000\n"),
+		}))
+		t.Run("convert to JSON", runTest(testCase{
+			args:   []string{"-i", "yaml", "-o", "json", "--compact"},
+			in:     []byte("200: ok\ntrue: yes\n"),
+			stdout: []byte("{\"200\":\"ok\",\"true\":\"yes\"}\n"),
+		}))
+		t.Run("convert from JSON", runTest(testCase{
+			args:   []string{"-i", "json", "-o", "yaml"},
+			in:     []byte(`{"200": "ok"}`),
+			stdout: []byte("\"200\": ok\n"),
+		}))
+	})
+
 	t.Run("complex set", func(t *testing.T) {
 		t.Run("set nested with spread", runTest(testCase{
 			args: []string{"-i", "json", "-o", "json", "--root", `user = {user..., name: {"first": $this.user.name, "last": "Doe"}}`},

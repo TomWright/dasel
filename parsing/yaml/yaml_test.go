@@ -870,6 +870,115 @@ single: 'Tom'
 	})
 }
 
+func TestYamlReader_NonStringKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   string
+		keys []string
+	}{
+		{"int", "200: ok\n404: missing\n", []string{"200", "404"}},
+		{"other int spellings", "0x1F: a\n0o17: b\n007: c\n1_000: d\n-1: e\n", []string{"0x1F", "0o17", "007", "1_000", "-1"}},
+		{"int above int64", "18446744073709551615: a\n", []string{"18446744073709551615"}},
+		{"float", "1.5: a\n1.10: b\n1e3: c\n.inf: d\n", []string{"1.5", "1.10", "1e3", ".inf"}},
+		{"bool", "true: a\nFalse: b\n", []string{"true", "False"}},
+		{"null", "null: a\n~: b\n", []string{"null", "~"}},
+		{"empty", ": a\n", []string{""}},
+		{"flow mapping", "{200: ok, true: a}\n", []string{"200", "true"}},
+		{"next to string keys", "200: ok\ndefault: other\n\"404\": missing\n", []string{"200", "default", "404"}},
+		{"alias to an int", "a: &k 1\n*k : b\n", []string{"a", "1"}},
+		{"alias to a string", "a: &k foo\n*k : b\n", []string{"a", "foo"}},
+	} {
+		t.Run(tc.name, testCase{
+			in: tc.in,
+			assert: func(t *testing.T, res *model.Value) {
+				keys, err := res.MapKeys()
+				if err != nil {
+					t.Fatalf("unexpected error: %s", err)
+				}
+				if !cmp.Equal(tc.keys, keys) {
+					t.Errorf("unexpected keys: %s", cmp.Diff(tc.keys, keys))
+				}
+			},
+		}.run)
+	}
+
+	t.Run("written back without quotes", func(t *testing.T) {
+		t.Run("every type", rwTestCase{
+			in: "200: a\n0x1F: b\n1.10: c\ntrue: d\nnull: e\n~: f\n",
+		}.run)
+		t.Run("nested", rwTestCase{
+			in: "paths:\n    - {200: ok}\n    - 404: missing\n",
+		}.run)
+		t.Run("quoted keys stay quoted", rwTestCase{
+			in: "200: a\n\"404\": b\nc:\n    \"200\": d\n",
+		}.run)
+		t.Run("tagged and empty keys are quoted", rwTestCase{
+			in:  "!!int 200: a\n!!str 404: b\n: c\n",
+			out: "\"200\": a\n\"404\": b\n\"\": c\n",
+		}.run)
+		t.Run("alias", rwTestCase{
+			in:  "&k 1: a\nb: {*k : c}\n",
+			out: "1: a\nb: {1: c}\n",
+		}.run)
+		t.Run("merged", rwTestCase{
+			in: `base: &base
+    1: a
+    2: b
+    "3": c
+m:
+    <<: *base
+    "2": d
+`,
+			out: `base:
+    1: a
+    2: b
+    "3": c
+m:
+    1: a
+    "2": d
+    "3": c
+`,
+		}.run)
+	})
+
+	t.Run("a map or sequence is rejected", func(t *testing.T) {
+		r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		for _, in := range []string{
+			"a: 1\n? [b, c]\n: 2\n",
+			"a: 1\n? {b: c}\n: 2\n",
+			"a: &l [1]\n*l : 2\n",
+		} {
+			_, err := r.Read([]byte(in))
+			if !errors.Is(err, yaml.ErrYamlNonScalarKey) {
+				t.Errorf("expected ErrYamlNonScalarKey for %q, got %v", in, err)
+				continue
+			}
+			if want := "at line 2"; !strings.Contains(err.Error(), want) {
+				t.Errorf("expected the error for %q to contain %q, got %q", in, want, err)
+			}
+		}
+	})
+
+	t.Run("aliases count towards the expansion budget", func(t *testing.T) {
+		r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		makeDoc := func(aliasCount int) []byte {
+			return []byte("&k 1: a\nitems:\n" + strings.Repeat("  - {*k : b}\n", aliasCount))
+		}
+		if _, err := r.Read(makeDoc(1000)); err != nil {
+			t.Errorf("unexpected error at budget boundary: %s", err)
+		}
+		if _, err := r.Read(makeDoc(1001)); !errors.Is(err, yaml.ErrYamlExpansionBudgetExceeded) {
+			t.Errorf("expected ErrYamlExpansionBudgetExceeded, got %v", err)
+		}
+	})
+}
+
 func TestYamlReader_MergeKeys(t *testing.T) {
 	t.Run("merge an alias", rwTestCase{
 		in: `foo: &foo

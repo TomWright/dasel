@@ -108,6 +108,10 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			if err != nil {
 				return err
 			}
+			if isPlainKey(yv.value, key) {
+				// Without the !!str tag the key is not quoted.
+				marshalledKey.Tag = ""
+			}
 			marshalledVal, err := valNode.ToNode()
 			if err != nil {
 				return err
