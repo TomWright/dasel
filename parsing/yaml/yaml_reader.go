@@ -40,6 +40,9 @@ var ErrYamlInvalidMergeValue = errors.New("yaml merge value must be a map or a s
 // Merging several maps is written as a sequence, as in <<: [*a, *b].
 var ErrYamlDuplicateMergeKey = errors.New("yaml mapping key \"<<\" already defined")
 
+// ErrYamlNonScalarKey is returned when a mapping key is a map or a sequence.
+var ErrYamlNonScalarKey = errors.New("cannot use a map or sequence as a yaml mapping key")
+
 const maxExpansionDepth = 32
 const maxExpansionBudget = 1000
 
@@ -184,15 +187,6 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 				continue
 			}
 
-			newKey := &yamlValue{
-				expansionDepth:    yv.expansionDepth,
-				maxExpansionDepth: yv.maxExpansionDepth,
-				expansionBudget:   yv.expansionBudget,
-			}
-			if err := newKey.UnmarshalYAML(key); err != nil {
-				return err
-			}
-
 			newVal := &yamlValue{
 				expansionDepth:    yv.expansionDepth,
 				maxExpansionDepth: yv.maxExpansionDepth,
@@ -202,10 +196,14 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 				return err
 			}
 
-			keyStr, err := newKey.value.StringValue()
+			keyNode, err := yv.scalarKey(key)
 			if err != nil {
-				return fmt.Errorf("keys are expected to be strings: %w", err)
+				return err
 			}
+			// Maps are keyed by string, so a key of another type, such as the
+			// 200 of an OpenAPI response, is read as it is written.
+			keyStr := keyNode.Value
+			setPlainKey(res, keyStr, isPlainNonString(keyNode))
 
 			if err := res.SetMapKey(keyStr, newVal.value); err != nil {
 				return err
@@ -213,11 +211,8 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 		}
 		yv.value = res
 	case yaml.AliasNode:
-		if yv.expansionBudget != nil {
-			*yv.expansionBudget = *yv.expansionBudget - 1
-			if *yv.expansionBudget < 0 {
-				return ErrYamlExpansionBudgetExceeded
-			}
+		if err := yv.spendExpansionBudget(); err != nil {
+			return err
 		}
 		newVal := &yamlValue{
 			expansionDepth:    yv.expansionDepth + 1,
@@ -269,12 +264,40 @@ func (yv *yamlValue) mergeInto(res *model.Value, node *yaml.Node) error {
 			if exists {
 				return nil
 			}
+			setPlainKey(res, key, isPlainKey(newVal.value, key))
 			return res.SetMapKey(key, val)
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// spendExpansionBudget takes one alias off the expansion budget.
+func (yv *yamlValue) spendExpansionBudget() error {
+	if yv.expansionBudget != nil {
+		*yv.expansionBudget = *yv.expansionBudget - 1
+		if *yv.expansionBudget < 0 {
+			return ErrYamlExpansionBudgetExceeded
+		}
+	}
+	return nil
+}
+
+// scalarKey returns the scalar node of a mapping key, which for an alias is the
+// node it refers to.
+func (yv *yamlValue) scalarKey(key *yaml.Node) (*yaml.Node, error) {
+	node := key
+	if key.Kind == yaml.AliasNode {
+		if err := yv.spendExpansionBudget(); err != nil {
+			return nil, err
+		}
+		node = key.Alias
+	}
+	if node.Kind != yaml.ScalarNode {
+		return nil, fmt.Errorf("%w at line %d", ErrYamlNonScalarKey, key.Line)
+	}
+	return node, nil
 }
 
 // parseYAML11Bool parses the YAML 1.1 boolean spellings yes, no, on and off,
