@@ -3,6 +3,7 @@ package hcl
 import (
 	"cmp"
 	"fmt"
+	"math/big"
 	"slices"
 
 	"github.com/hashicorp/hcl/v2"
@@ -251,10 +252,15 @@ func (r *hclReader) decodeCtyValue(source cty.Value) (res *model.Value, err erro
 			return model.NewBoolValue(v), nil
 		case cty.Number:
 			v := source.AsBigFloat()
-			f64, _ := v.Float64()
 			if v.IsInt() {
-				return model.NewIntValue(int64(f64)), nil
+				// Going through float64 would round integers above 2^53.
+				i, accuracy := v.Int64()
+				if accuracy != big.Exact {
+					return nil, fmt.Errorf("integer is out of range for int64")
+				}
+				return model.NewIntValue(i), nil
 			}
+			f64, _ := v.Float64()
 			return model.NewFloatValue(f64), nil
 		default:
 			return nil, fmt.Errorf("unhandled primitive type %q", source.Type())
