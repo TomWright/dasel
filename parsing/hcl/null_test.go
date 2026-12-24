@@ -53,3 +53,48 @@ func TestHCLReader_Null(t *testing.T) {
 		})
 	}
 }
+
+// Values holding something unknown are still read as null as a whole.
+func TestHCLReader_UnknownValues(t *testing.T) {
+	for name, in := range map[string]string{
+		"reference":                     `a = var.x`,
+		"reference in a list":           `a = [var.x, 1]`,
+		"reference and null":            `a = { b = var.x, c = null }`,
+		"unknown string next to a null": `a = ["x-${var.y}", null]`,
+		"function call":                 `a = [upper("x"), null]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := hclToJSON(t, in+"\n"), "{\"a\":null}\n"; got != want {
+				t.Fatalf("expected %q, got %q", want, got)
+			}
+		})
+	}
+}
+
+func TestHCL_NullRoundTrip(t *testing.T) {
+	in := `a = [1, null, "x"]
+b = [{
+  c = null
+}, null]
+d = null
+e {
+  f = null
+  g = [null]
+}
+`
+	r, err := hcl.HCL.NewReader(parsing.DefaultReaderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.Read([]byte(in))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, err := writeHCL(t, v)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if string(got) != in {
+		t.Fatalf("expected %q, got %q", in, string(got))
+	}
+}
