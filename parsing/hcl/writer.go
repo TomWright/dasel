@@ -86,7 +86,8 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 				return fmt.Errorf("failed to encode %q: %w", kv.Key, err)
 			}
 
-			if allMaps {
+			// An empty list has no blocks to write, so keep it as an attribute.
+			if allMaps && len(vals) > 0 {
 				if err := kv.Value.RangeSlice(func(_ int, value *model.Value) error {
 					block, err := j.valueToBlock(kv.Key, previousLabels, value)
 					if err != nil {
