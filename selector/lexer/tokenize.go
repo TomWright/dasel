@@ -284,6 +284,10 @@ func (p *Tokenizer) parseCurRune() (Token, error) {
 			start := pos
 			pos += 2
 			for pos < p.srcLen && p.src[pos] != '/' {
+				// An escaped character, such as \/, doesn't end the pattern.
+				if p.src[pos] == '\\' && pos+1 < p.srcLen {
+					pos++
+				}
 				pos++
 			}
 			if pos >= p.srcLen {
