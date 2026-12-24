@@ -111,6 +111,15 @@ func TestTokenizer_Parse(t *testing.T) {
 		},
 	}.run)
 
+	t.Run("regex with escapes", testCase{
+		in: `r/a\/b/ r/a\\/ r/\d+\.\d+/`,
+		out: []lexer.TokenKind{
+			lexer.RegexPattern,
+			lexer.RegexPattern,
+			lexer.RegexPattern,
+		},
+	}.run)
+
 	t.Run("sort by", testCase{
 		in: `sortBy(foo, asc)`,
 		out: []lexer.TokenKind{
@@ -184,6 +193,14 @@ func TestTokenizer_Parse(t *testing.T) {
 		t.Run("unterminated regex", errTestCase{
 			in:    `r/unterminated`,
 			match: matchUnexpectedEOFError(14),
+		}.run)
+		t.Run("unterminated regex with escaped slash", errTestCase{
+			in:    `r/a\/`,
+			match: matchUnexpectedEOFError(5),
+		}.run)
+		t.Run("unterminated regex with trailing backslash", errTestCase{
+			in:    `r/a\`,
+			match: matchUnexpectedEOFError(4),
 		}.run)
 		t.Run("unterminated regex minimal", errTestCase{
 			in:    `r/`,

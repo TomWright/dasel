@@ -125,6 +125,18 @@ func TestBinary(t *testing.T) {
 				s:   `"hello world" =~ r/ello/`,
 				out: model.NewBoolValue(true),
 			}.run)
+			t.Run("like with escaped slash", testCase{
+				s:   `"/usr/local/bin" =~ r/^\/usr\//`,
+				out: model.NewBoolValue(true),
+			}.run)
+			t.Run("like with escaped backslash before the end", testCase{
+				s:   `"C:\\dir" =~ r/^C:\\/`,
+				out: model.NewBoolValue(true),
+			}.run)
+			t.Run("not like with escaped slash", testCase{
+				s:   `"/usr/local/bin" !~ r/^\/opt\//`,
+				out: model.NewBoolValue(true),
+			}.run)
 			t.Run("not like", testCase{
 				s:   `"hello world" !~ r/helloworld/`,
 				out: model.NewBoolValue(true),
