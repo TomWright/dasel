@@ -98,26 +98,16 @@ func (p *Parser) parseExpression(bp bindingPower) (left ast.Expr, err error) {
 	p.depth++
 	defer func() { p.depth-- }()
 
-	if p.hasToken() && slices.Contains(rightDenotationTokens, p.current().Kind) {
-		unary := ast.UnaryExpr{
-			Operator: p.current(),
-			Right:    nil,
-		}
-		p.advance()
-		expr, err := p.parseExpression(getTokenBindingPower(unary.Operator.Kind))
-		if err != nil {
-			return nil, err
-		}
-		p.advance()
-		unary.Right = expr
-		left = unary
-	}
-
 	if !p.hasToken() {
 		return
 	}
 
 	switch p.current().Kind {
+	case lexer.Exclamation:
+		unary := ast.UnaryExpr{Operator: p.current()}
+		p.advance()
+		unary.Right, err = p.parseExpression(getTokenBindingPower(unary.Operator.Kind))
+		left = unary
 	case lexer.String:
 		left, err = parseStringLiteral(p)
 	case lexer.Number:

@@ -24,11 +24,6 @@ var leftDenotationTokens = []lexer.TokenKind{
 	lexer.QuestionMark,
 }
 
-// right denotation tokens are tokens that expect a token to the right of them.
-var rightDenotationTokens = []lexer.TokenKind{
-	lexer.Exclamation, // Not operator
-}
-
 type bindingPower int
 
 const (
