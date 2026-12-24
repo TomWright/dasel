@@ -196,7 +196,9 @@ func (r *hclReader) decodeCtyValue(source cty.Value) (res *model.Value, err erro
 	}
 
 	sourceT := source.Type()
-	if sourceT.HasDynamicTypes() {
+	// A null inside a list or object has a dynamic type too, so only give up on
+	// the value if something in it is unknown, e.g. a variable reference.
+	if !source.IsWhollyKnown() && sourceT.HasDynamicTypes() {
 		// TODO : Handle DynamicPseudoType.
 		// I haben't found a clear way to do this.
 		return model.NewNullValue(), nil
