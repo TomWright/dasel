@@ -154,6 +154,60 @@ func TestGenerator_QuotedNodeName(t *testing.T) {
 	}
 }
 
+func TestGenerator_QuotesInvalidBareIdentifiers(t *testing.T) {
+	tests := []struct {
+		name     string
+		expected string
+	}{
+		{"#k", `"#k"`},
+		{"C#", `"C#"`},
+		{"r#", `"r#"`},
+		{"#true", `"#true"`},
+		{"1a", `"1a"`},
+		{"-1", `"-1"`},
+		{"+1a", `"+1a"`},
+		{".5", `".5"`},
+		{"-.5", `"-.5"`},
+		{"-", "-"},
+		{"--flag", "--flag"},
+		{"-.a", "-.a"},
+		{".md", ".md"},
+		{"a1", "a1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := &Document{
+				Nodes: []*Node{
+					{
+						Name:       tt.name,
+						Properties: []*Property{{Key: tt.name, Value: &Value{Value: int64(1)}}},
+					},
+				},
+			}
+			for _, version := range []Version{Version1, Version2} {
+				opts := DefaultGenerateOptions()
+				opts.Version = version
+				result, err := GenerateString(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				expected := tt.expected + " " + tt.expected + "=1"
+				if got := strings.TrimSpace(result); got != expected {
+					t.Errorf("expected %q, got %q", expected, got)
+				}
+				parsed, err := Parse(result)
+				if err != nil {
+					t.Fatalf("could not read %q back: %v", result, err)
+				}
+				if len(parsed.Nodes) != 1 || parsed.Nodes[0].Name != tt.name ||
+					len(parsed.Nodes[0].Properties) != 1 || parsed.Nodes[0].Properties[0].Key != tt.name {
+					t.Errorf("%q was not read back as the same node", result)
+				}
+			}
+		})
+	}
+}
+
 func TestGenerator_CompactMode(t *testing.T) {
 	doc := &Document{
 		Nodes: []*Node{

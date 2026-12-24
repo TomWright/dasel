@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The INI reader no longer cuts a quoted value at a `;` or `#` inside the quotes. `a = "x ; y"` was read as `"x`, keeping the opening quote and dropping the rest; it is now read as `x ; y`. This comes from the `gopkg.in/ini.v1` update.
 - The readers trim a leading UTF-8 byte order mark, which some tools write at the start of a document. JSON and TOML rejected it, and CSV kept it in the first header name, so a CSV document with a BOM written back out had the mark in its header; the output no longer contains it. A byte order mark inside the document is data and is left alone.
 - `len` and `indexOf` count characters in a string rather than bytes, the same as string ranges and `reverse`. A non-ASCII string gave numbers that were too big, e.g. `len("日本語")` returned `9`, so `$this[0:len($this)-1]` failed with `slice index out of range`, and `$this[indexOf($this, "@")+1:]` on `"josé@example.com"` returned `"xample.com"` ([#596](https://github.com/TomWright/dasel/issues/596)).
+- The KDL writer quotes names that aren't valid bare identifiers: names containing `#` and names that start like a number, such as `C#`, `-1` or `.5`. They were written as-is, which is invalid KDL, e.g. `{"n":{"#k":1}}` was written as `n #k=1`, which dasel then failed to read.
 
 ## [v3.12.0] - 2026-12-09
 

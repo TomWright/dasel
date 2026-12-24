@@ -250,10 +250,14 @@ func canBeBareIdent(s string) bool {
 	if !isIdentStart(runes[0]) {
 		return false
 	}
-	for _, r := range runes[1:] {
-		if !isIdentChar(r) {
+	for _, r := range runes {
+		// The tokenizer accepts '#' for leniency, but KDL v2 doesn't allow it.
+		if r == '#' || !isIdentChar(r) {
 			return false
 		}
+	}
+	if looksLikeNumber(runes) {
+		return false
 	}
 	// Disallow v1 keywords as bare identifiers (they'd be misinterpreted)
 	switch s {
@@ -261,6 +265,18 @@ func canBeBareIdent(s string) bool {
 		return false
 	}
 	return true
+}
+
+// looksLikeNumber returns true if s starts like a number: an optional sign and
+// an optional decimal point followed by a digit, e.g. "-1", ".5" or "+.5a".
+func looksLikeNumber(s []rune) bool {
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		s = s[1:]
+	}
+	if len(s) > 0 && s[0] == '.' {
+		s = s[1:]
+	}
+	return len(s) > 0 && isDigit(s[0])
 }
 
 // quoteString returns a properly escaped KDL quoted string.
