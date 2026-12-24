@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/tomwright/dasel/v3/model"
 	"github.com/tomwright/dasel/v3/parsing"
@@ -98,7 +99,7 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 					return err
 				}
 			} else {
-				body.SetAttributeValue(kv.Key, cty.TupleVal(vals))
+				appendAttribute(body, kv.Key, cty.TupleVal(vals))
 			}
 
 		default:
@@ -106,7 +107,7 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 			if err != nil {
 				return fmt.Errorf("failed to encode attribute %q: %w", kv.Key, err)
 			}
-			body.SetAttributeValue(kv.Key, ctyVal)
+			appendAttribute(body, kv.Key, ctyVal)
 		}
 	}
 
@@ -115,6 +116,17 @@ func (j *hclWriter) addValueToBody(previousLabels []string, v *model.Value, body
 	}
 
 	return nil
+}
+
+// appendAttribute adds an attribute to the end of body, which must not have
+// one with that name yet. Body.SetAttributeValue checks every existing
+// attribute for the name first, which is slow for maps with many keys.
+func appendAttribute(body *hclwrite.Body, name string, val cty.Value) {
+	tokens := hclwrite.TokensForIdentifier(name)
+	tokens = append(tokens, &hclwrite.Token{Type: hclsyntax.TokenEqual, Bytes: []byte("=")})
+	tokens = append(tokens, hclwrite.TokensForValue(val)...)
+	tokens = append(tokens, &hclwrite.Token{Type: hclsyntax.TokenNewline, Bytes: []byte("\n")})
+	body.AppendUnstructuredTokens(tokens)
 }
 
 func (j *hclWriter) valueToCty(v *model.Value) (cty.Value, error) {
