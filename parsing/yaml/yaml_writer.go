@@ -3,6 +3,7 @@ package yaml
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -58,6 +59,8 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			if style, ok := styleVal.(yaml.Style); ok {
 				res.Style = style
 			}
+		} else if isYAML11NonString(v) {
+			res.Style = yaml.DoubleQuotedStyle
 		}
 	case model.TypeBool:
 		v, err := yv.value.BoolValue()
@@ -108,6 +111,9 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 			if err != nil {
 				return err
 			}
+			// The style of a key isn't kept when reading, so quoting keys such
+			// as on would also change YAML documents that have them plain.
+			marshalledKey.Style = 0
 			marshalledVal, err := valNode.ToNode()
 			if err != nil {
 				return err
@@ -149,6 +155,21 @@ func (yv *yamlValue) ToNode() (*yaml.Node, error) {
 	}
 
 	return res, nil
+}
+
+var yaml11Base60 = regexp.MustCompile(`^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$`)
+
+// isYAML11NonString returns true if a YAML 1.1 parser would load the plain
+// scalar s as a bool (e.g. no) or a base 60 number (e.g. 12:30:00).
+// They are strings in YAML 1.2, so go-yaml leaves them plain when writing a
+// node. It quotes the same values when marshalling a Go string.
+func isYAML11NonString(s string) bool {
+	switch s {
+	case "y", "Y", "yes", "Yes", "YES", "on", "On", "ON",
+		"n", "N", "no", "No", "NO", "off", "Off", "OFF":
+		return true
+	}
+	return strings.Contains(s, ":") && yaml11Base60.MatchString(s)
 }
 
 func (yv *yamlValue) MarshalYAML() (any, error) {

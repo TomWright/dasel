@@ -122,6 +122,64 @@ func TestYamlWriter_Compact(t *testing.T) {
 	})
 }
 
+// Strings that didn't come from a YAML document have no style to keep, so those
+// that YAML 1.1 parsers would load as a bool or a number have to be quoted.
+func TestYamlWriter_YAML11Strings(t *testing.T) {
+	write := func(t *testing.T, value *model.Value) string {
+		t.Helper()
+		w, err := yaml.YAML.NewWriter(parsing.DefaultWriterOptions())
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		out, err := w.Write(value)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		return string(out)
+	}
+
+	for _, s := range []string{
+		"y", "Y", "yes", "Yes", "YES", "on", "On", "ON",
+		"n", "N", "no", "No", "NO", "off", "Off", "OFF",
+		"12:30:00", "1:30", "22:22", "-1:30", "190:20:30.15",
+	} {
+		t.Run("quoted "+s, func(t *testing.T) {
+			if exp, got := fmt.Sprintf("%q\n", s), write(t, model.NewStringValue(s)); got != exp {
+				t.Errorf("expected %q, got %q", exp, got)
+			}
+		})
+	}
+
+	for _, s := range []string{
+		"yEs", "none", "yes please", "one", "offline",
+		"8080:80", ":30", "a:30", "12:30 PM",
+	} {
+		t.Run("plain "+s, func(t *testing.T) {
+			if exp, got := s+"\n", write(t, model.NewStringValue(s)); got != exp {
+				t.Errorf("expected %q, got %q", exp, got)
+			}
+		})
+	}
+
+	t.Run("nested", func(t *testing.T) {
+		list := model.NewSliceValue()
+		if err := list.Append(model.NewStringValue("no")); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		m := model.NewMapValue()
+		if err := m.SetMapKey("countries", list); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if err := m.SetMapKey("open", model.NewStringValue("12:30:00")); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		exp := "countries:\n    - \"no\"\nopen: \"12:30:00\"\n"
+		if got := write(t, m); got != exp {
+			t.Errorf("unexpected output: %s", cmp.Diff(exp, got))
+		}
+	})
+}
+
 func TestYamlValue_UnmarshalYAML(t *testing.T) {
 	t.Run("simple key value", testCase{
 		in: `name: Tom`,
@@ -553,6 +611,14 @@ bin: 10
 		}.run)
 		t.Run("untagged stays a string", rwTestCase{
 			in: "a: yes\nb: off\n",
+		}.run)
+		t.Run("keys stay plain", rwTestCase{
+			in: "on:\n    push: 1\ny: 2\n12:30: 3\n",
+		}.run)
+		t.Run("untagged keeps its style", rwTestCase{
+			in: "a: &a yes\nb: 'no'\nc: 12:30:00\nd:\n    - \"on\"\n    - off\ne: *a\n",
+			// Aliases are expanded when written.
+			out: "a: yes\nb: 'no'\nc: 12:30:00\nd:\n    - \"on\"\n    - off\ne: yes\n",
 		}.run)
 		t.Run("invalid", func(t *testing.T) {
 			r, err := yaml.YAML.NewReader(parsing.DefaultReaderOptions())

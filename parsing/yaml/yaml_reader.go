@@ -138,7 +138,9 @@ func (yv *yamlValue) UnmarshalYAML(value *yaml.Node) error {
 			yv.value = model.NewNullValue()
 		case "!!str":
 			yv.value = model.NewStringValue(value.Value)
-			if value.Style != 0 {
+			// The writer quotes strings such as no and 12:30:00 unless they have
+			// a style, so keep the plain style of those too.
+			if value.Style != 0 || isYAML11NonString(value.Value) {
 				yv.value.SetMetadataValue("yaml-style", value.Style)
 			}
 		default:
