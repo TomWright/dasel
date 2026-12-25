@@ -1,9 +1,11 @@
 package xml_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/tomwright/dasel/v3/execution"
 	"github.com/tomwright/dasel/v3/model"
 )
 
@@ -486,4 +488,89 @@ func TestXmlWriter_OrderingEdgeCases(t *testing.T) {
 			t.Errorf("Round-trip not idempotent.\nFirst:\n%s\nSecond:\n%s", string(output1), string(output2))
 		}
 	})
+}
+
+// TestXmlRoundTrip_ModifiedChildren tests that children added or removed by a
+// query after reading are reflected in the output.
+func TestXmlRoundTrip_ModifiedChildren(t *testing.T) {
+	const input = `<list>
+  <item>a</item>
+  <name>x</name>
+  <item>b</item>
+  <size>2</size>
+</list>`
+
+	tests := []struct {
+		name     string
+		query    string
+		expected string
+	}{
+		{
+			name:  "items added to a list follow the last existing one",
+			query: `list.item = [list.item..., "c", "d"]`,
+			expected: `<list>
+  <item>a</item>
+  <name>x</name>
+  <item>b</item>
+  <item>c</item>
+  <item>d</item>
+  <size>2</size>
+</list>
+`,
+		},
+		{
+			name:  "single element replaced with a list",
+			query: `list.name = ["x", "y"]`,
+			expected: `<list>
+  <item>a</item>
+  <name>x</name>
+  <name>y</name>
+  <item>b</item>
+  <size>2</size>
+</list>
+`,
+		},
+		{
+			name:  "list replaced with a shorter one",
+			query: `list.item = ["c"]`,
+			expected: `<list>
+  <item>c</item>
+  <name>x</name>
+  <size>2</size>
+</list>
+`,
+		},
+		{
+			name:  "list replaced with one of the same length",
+			query: `list.item = ["c", "d"]`,
+			expected: `<list>
+  <item>c</item>
+  <name>x</name>
+  <item>d</item>
+  <size>2</size>
+</list>
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, w := newTestReaderWriter(t)
+
+			data, err := r.Read([]byte(input))
+			if err != nil {
+				t.Fatalf("Unexpected error reading XML: %s", err)
+			}
+			if _, err := execution.ExecuteSelector(context.Background(), tt.query, data, execution.NewOptions()); err != nil {
+				t.Fatalf("Unexpected error executing query: %s", err)
+			}
+			output, err := w.Write(data)
+			if err != nil {
+				t.Fatalf("Unexpected error writing XML: %s", err)
+			}
+			if string(output) != tt.expected {
+				t.Errorf("Expected:\n%s\nGot:\n%s", tt.expected, string(output))
+			}
+		})
+	}
 }
