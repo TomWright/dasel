@@ -131,6 +131,29 @@ func TestBinary(t *testing.T) {
 			}.run)
 		})
 
+		t.Run("and binds more tightly than or", func(t *testing.T) {
+			for selector, expected := range map[string]bool{
+				`true || false && false`:                true,
+				`(true || false) && false`:              false,
+				`false && false || true`:                true,
+				`false && (false || true)`:              false,
+				`1 == 1 || 1 == 2 && 1 == 3`:            true,
+				`false || true && true || false`:        true,
+				`"abc" =~ r/b/ && false`:                false,
+				`"abc" =~ r/b/ || false && false`:       true,
+				`false || "abc" =~ r/b/`:                true,
+				`false || "abc" !~ r/x/ && 1 == 1`:      true,
+				`true || false && false ? true : false`: true,
+			} {
+				t.Run(selector, testCase{s: selector, out: model.NewBoolValue(expected)}.run)
+			}
+
+			t.Run("in filter", testCase{
+				s:   `[{"name": "a", "admin": true, "age": 40, "active": false}, {"name": "b", "admin": false, "age": 30, "active": true}, {"name": "c", "admin": false, "age": 30, "active": false}].filter(admin || age > 18 && active).map(name)`,
+				out: model.NewValue([]any{"a", "b"}),
+			}.run)
+		})
+
 		t.Run("variables", func(t *testing.T) {
 			in := func() *model.Value {
 				return model.NewValue(orderedmap.NewMap().

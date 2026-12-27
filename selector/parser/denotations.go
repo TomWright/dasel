@@ -35,7 +35,8 @@ const (
 	bpDefault bindingPower = iota
 	bpAssignment
 	bpTernary
-	bpLogical
+	bpOr
+	bpAnd
 	bpEarlyLogical
 	bpRelational
 	bpAdditive
@@ -74,10 +75,11 @@ var tokenBindingPowers = map[lexer.TokenKind]bindingPower{
 	lexer.LessThan:           bpRelational,
 	lexer.LessThanOrEqual:    bpRelational,
 
-	lexer.And:     bpLogical,
-	lexer.Or:      bpLogical,
-	lexer.Like:    bpLogical,
-	lexer.NotLike: bpLogical,
+	lexer.Or: bpOr,
+
+	lexer.And:     bpAnd,
+	lexer.Like:    bpAnd,
+	lexer.NotLike: bpAnd,
 
 	lexer.DoubleQuestionMark: bpEarlyLogical,
 
