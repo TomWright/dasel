@@ -31,7 +31,9 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		AllowNestedValues: true,
 	})
 
-	if err := j.write(f, ini.DefaultSection, value); err != nil {
+	// Pairs of a placeholder and the text to write in its place.
+	var replacements []string
+	if err := j.write(f, ini.DefaultSection, value, &replacements); err != nil {
 		return nil, err
 	}
 
@@ -41,10 +43,10 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		return nil, fmt.Errorf("failed to write ini: %w", err)
 	}
 
-	return buf.Bytes(), nil
+	return []byte(strings.NewReplacer(replacements...).Replace(buf.String())), nil
 }
 
-func (j *iniWriter) write(f *ini.File, path string, value *model.Value) error {
+func (j *iniWriter) write(f *ini.File, path string, value *model.Value, replacements *[]string) error {
 	section, err := f.NewSection(path)
 	if err != nil {
 		return fmt.Errorf("failed to create section %s: %w", path, err)
@@ -64,6 +66,14 @@ func (j *iniWriter) write(f *ini.File, path string, value *model.Value) error {
 				if err != nil {
 					return fmt.Errorf("failed to convert value to string: %w", err)
 				}
+				// go-ini writes a trailing backslash as it is and reads it back as a line
+				// continuation, so write such a value triple-quoted ourselves. Values with
+				// these characters are already wrapped by go-ini.
+				if strings.HasSuffix(strVal, `\`) && !strings.ContainsAny(strVal, "\n`#;") {
+					placeholder := fmt.Sprintf("\x00%d\x00", len(*replacements)/2)
+					*replacements = append(*replacements, placeholder, `"""`+strVal+`"""`)
+					strVal = placeholder
+				}
 				_, err = section.NewKey(s, strVal)
 				if err != nil {
 					return fmt.Errorf("failed to create key %s: %w", s, err)
@@ -74,7 +84,7 @@ func (j *iniWriter) write(f *ini.File, path string, value *model.Value) error {
 				return fmt.Errorf("ini writer cannot represent slice values directly; consider using nested sections")
 
 			case value.IsMap():
-				if err := j.write(f, nextSectionName(s), value); err != nil {
+				if err := j.write(f, nextSectionName(s), value, replacements); err != nil {
 					return err
 				}
 				return nil
