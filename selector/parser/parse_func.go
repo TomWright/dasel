@@ -31,7 +31,7 @@ func parseArgs(p *Parser) (ast.Expressions, error) {
 		[]lexer.TokenKind{lexer.CloseParen},
 		[]lexer.TokenKind{lexer.Comma},
 		false,
-		bpCall,
+		bpDefault,
 		true,
 	)
 }
