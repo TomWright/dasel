@@ -511,3 +511,35 @@ lt = 07:32:00
 		t.Fatalf("expected:\n%s\ngot:\n%s", string(doc), string(out))
 	}
 }
+
+func TestTomlWriter_MixedList(t *testing.T) {
+	writer, err := toml.TOML.NewWriter(parsing.DefaultWriterOptions())
+	if err != nil {
+		t.Fatalf("unexpected error creating writer: %v", err)
+	}
+	table := func(key string) *model.Value {
+		m := model.NewMapValue()
+		if err := m.SetMapKey(key, model.NewIntValue(1)); err != nil {
+			t.Fatalf("unexpected error setting key: %v", err)
+		}
+		return m
+	}
+	list := model.NewSliceValue()
+	for _, v := range []*model.Value{table("x"), model.NewStringValue("kept"), table("y")} {
+		if err := list.Append(v); err != nil {
+			t.Fatalf("unexpected error appending: %v", err)
+		}
+	}
+	root := model.NewMapValue()
+	if err := root.SetMapKey("a", list); err != nil {
+		t.Fatalf("unexpected error setting key: %v", err)
+	}
+
+	out, err := writer.Write(root)
+	if err != nil {
+		t.Fatalf("unexpected error writing: %v", err)
+	}
+	if got, exp := string(out), "a = [{x = 1}, 'kept', {y = 1}]\n"; got != exp {
+		t.Fatalf("expected %q, got %q", exp, got)
+	}
+}

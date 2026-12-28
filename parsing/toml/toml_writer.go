@@ -253,8 +253,7 @@ func goTypeAndValue(v *model.Value) (reflect.Type, reflect.Value, error) {
 		}
 		return reflect.TypeOf(map[string]interface{}{}), reflect.ValueOf(m), nil
 	case model.TypeSlice:
-		// Decide element types. If all elements are maps and have compatible keys,
-		// build a struct type for elements and return a slice of that struct type.
+		// Only a list of nothing but maps can be written as an array of tables.
 		length, _ := v.SliceLen()
 		if length == 0 {
 			// empty slice -> use []interface{}
@@ -262,49 +261,30 @@ func goTypeAndValue(v *model.Value) (reflect.Type, reflect.Value, error) {
 			return reflect.SliceOf(elemType), reflect.MakeSlice(reflect.SliceOf(elemType), 0, 0), nil
 		}
 
-		// inspect first element
-		first, _ := v.GetSliceIndex(0)
-		if first.IsMap() {
-			// Collect union of keys across elements in order of appearance
-			seen := map[string]bool{}
-			keys := make([]string, 0)
+		allMaps := true
+		_ = v.RangeSlice(func(_ int, item *model.Value) error {
+			allMaps = allMaps && item.IsMap()
+			return nil
+		})
+
+		if allMaps {
+			// Build []map[string]interface{} to preserve keys and values without
+			// forcing a generated struct type which can cause conversion issues.
+			sliceMaps := make([]map[string]interface{}, 0, length)
 			_ = v.RangeSlice(func(_ int, item *model.Value) error {
-				if !item.IsMap() {
-					// mixed types -> fallback to []interface{}
-					keys = nil
-					return nil
-				}
+				m := map[string]interface{}{}
 				kvs, _ := item.MapKeyValues()
 				for _, kv := range kvs {
-					if !seen[kv.Key] {
-						seen[kv.Key] = true
-						keys = append(keys, kv.Key)
+					_, rv, err := goTypeAndValue(kv.Value)
+					if err != nil {
+						return err
 					}
+					m[kv.Key] = rv.Interface()
 				}
+				sliceMaps = append(sliceMaps, m)
 				return nil
 			})
-
-			if keys != nil {
-				// Build []map[string]interface{} to preserve keys and values without
-				// forcing a generated struct type which can cause conversion issues.
-				sliceMaps := make([]map[string]interface{}, 0, length)
-				_ = v.RangeSlice(func(_ int, item *model.Value) error {
-					m := map[string]interface{}{}
-					if item.IsMap() {
-						kvs, _ := item.MapKeyValues()
-						for _, kv := range kvs {
-							_, rv, err := goTypeAndValue(kv.Value)
-							if err != nil {
-								return err
-							}
-							m[kv.Key] = rv.Interface()
-						}
-					}
-					sliceMaps = append(sliceMaps, m)
-					return nil
-				})
-				return reflect.TypeOf([]map[string]interface{}{}), reflect.ValueOf(sliceMaps), nil
-			}
+			return reflect.TypeOf([]map[string]interface{}{}), reflect.ValueOf(sliceMaps), nil
 		}
 
 		// fallback: build []interface{}
