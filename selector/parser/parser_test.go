@@ -61,6 +61,10 @@ func TestParser_Parse_HappyPath(t *testing.T) {
 			input:    "42",
 			expected: ast.NumberIntExpr{Value: 42},
 		}.run)
+		t.Run("minimum int64", happyTestCase{
+			input:    "-9223372036854775808",
+			expected: ast.NumberIntExpr{Value: -9223372036854775808},
+		}.run)
 		t.Run("leading zero decimal", happyTestCase{
 			input:    "010",
 			expected: ast.NumberIntExpr{Value: 10},

@@ -68,12 +68,13 @@ func parseNumberLiteral(p *Parser) (ast.Expr, error) {
 		}, nil
 
 	default:
+		// The magnitude of the minimum int64 is outside the positive range.
+		if negative {
+			token.Value = "-" + token.Value
+		}
 		value, err := strconv.ParseInt(token.Value, 10, 64)
 		if err != nil {
 			return nil, err
-		}
-		if negative {
-			value = -value
 		}
 		return ast.NumberIntExpr{
 			Value: value,
