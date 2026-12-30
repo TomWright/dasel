@@ -379,8 +379,8 @@ func TestXmlWriter_Write_NonStringScalars(t *testing.T) {
 	}
 }
 
-func TestXmlWriter_Write_RejectsTopLevelNonStringScalars(t *testing.T) {
-	for _, input := range []string{"3", "1.5", "true", "false", "0"} {
+func TestXmlWriter_Write_RejectsTopLevelScalars(t *testing.T) {
+	for _, input := range []string{`"hello"`, `""`, "3", "1.5", "true", "false", "0"} {
 		t.Run(input, func(t *testing.T) {
 			r, err := jsonfmt.JSON.NewReader(parsing.DefaultReaderOptions())
 			if err != nil {
