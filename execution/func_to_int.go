@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -32,7 +33,7 @@ var FuncToInt = NewFunc(
 			if err != nil {
 				return nil, err
 			}
-			return model.NewIntValue(int64(i)), nil
+			return floatToInt(i)
 		case model.TypeBool:
 			i, err := args[0].BoolValue()
 			if err != nil {
@@ -48,3 +49,13 @@ var FuncToInt = NewFunc(
 	},
 	ValidateArgsExactly(1),
 )
+
+// floatToInt checks the range before converting, since Go leaves the result
+// of an out-of-range conversion implementation-dependent. Use an exclusive
+// upper bound because float64(math.MaxInt64) rounds up to 2^63.
+func floatToInt(v float64) (*model.Value, error) {
+	if math.IsNaN(v) || v < math.MinInt64 || v >= 1<<63 {
+		return nil, fmt.Errorf("cannot convert %g to int: value out of range", v)
+	}
+	return model.NewIntValue(int64(v)), nil
+}

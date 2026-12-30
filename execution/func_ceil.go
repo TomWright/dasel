@@ -31,7 +31,7 @@ var FuncCeil = NewFunc(
 		if err != nil {
 			return nil, fmt.Errorf("ceil expects a numeric value: %w", err)
 		}
-		return model.NewIntValue(int64(math.Ceil(v))), nil
+		return floatToInt(math.Ceil(v))
 	},
 	ValidateArgsMax(1),
 )
