@@ -156,24 +156,24 @@ func modelValueToNode(name string, value *model.Value) (*internal.Node, error) {
 
 		var childNodes []*internal.Node
 		for _, kv := range kvs {
-			if kv.Key == "$args" {
-				// $args → node arguments
-				if kv.Value.Type() == model.TypeSlice {
-					length, err := kv.Value.SliceLen()
+			// Only treat $args as node arguments when it holds a slice (matching
+			// the reader's representation); otherwise write it as a regular
+			// property or child node instead of dropping it.
+			if kv.Key == "$args" && kv.Value.Type() == model.TypeSlice {
+				length, err := kv.Value.SliceLen()
+				if err != nil {
+					return nil, err
+				}
+				for i := 0; i < length; i++ {
+					elem, err := kv.Value.GetSliceIndex(i)
 					if err != nil {
 						return nil, err
 					}
-					for i := 0; i < length; i++ {
-						elem, err := kv.Value.GetSliceIndex(i)
-						if err != nil {
-							return nil, err
-						}
-						kdlVal, err := modelToKDLValue(elem)
-						if err != nil {
-							return nil, err
-						}
-						node.Arguments = append(node.Arguments, kdlVal)
+					kdlVal, err := modelToKDLValue(elem)
+					if err != nil {
+						return nil, err
 					}
+					node.Arguments = append(node.Arguments, kdlVal)
 				}
 				continue
 			}

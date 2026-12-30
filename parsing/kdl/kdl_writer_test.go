@@ -304,3 +304,117 @@ func TestWriter_V1RoundTrip(t *testing.T) {
 	assertMapBoolValue(t, val2, "active", true)
 	assertMapIntValue(t, val2, "count", 42)
 }
+
+func TestWriter_PreservesNonSliceDollarArgs(t *testing.T) {
+	tests := []struct {
+		name  string
+		build func() *model.Value
+		want  string
+		check func(t *testing.T, node *model.Value)
+	}{
+		{
+			name: "string with sibling property",
+			build: func() *model.Value {
+				n := model.NewMapValue()
+				_ = n.SetMapKey("$args", model.NewStringValue("world"))
+				_ = n.SetMapKey("k", model.NewStringValue("v"))
+				return n
+			},
+			want: "node $args=\"world\" k=\"v\"\n",
+			check: func(t *testing.T, node *model.Value) {
+				assertMapStringValue(t, node, "$args", "world")
+				assertMapStringValue(t, node, "k", "v")
+			},
+		},
+		{
+			name: "int alone",
+			build: func() *model.Value {
+				n := model.NewMapValue()
+				_ = n.SetMapKey("$args", model.NewIntValue(42))
+				return n
+			},
+			want: "node $args=42\n",
+			check: func(t *testing.T, node *model.Value) {
+				assertMapIntValue(t, node, "$args", 42)
+			},
+		},
+		{
+			name: "bool",
+			build: func() *model.Value {
+				n := model.NewMapValue()
+				_ = n.SetMapKey("$args", model.NewBoolValue(true))
+				return n
+			},
+			want: "node $args=#true\n",
+			check: func(t *testing.T, node *model.Value) {
+				assertMapBoolValue(t, node, "$args", true)
+			},
+		},
+		{
+			name: "null",
+			build: func() *model.Value {
+				n := model.NewMapValue()
+				_ = n.SetMapKey("$args", model.NewNullValue())
+				return n
+			},
+			want: "node $args=#null\n",
+			check: func(t *testing.T, node *model.Value) {
+				v, err := node.GetMapKey("$args")
+				if err != nil {
+					t.Fatalf("missing $args: %v", err)
+				}
+				if !v.IsNull() {
+					t.Fatalf("expected null $args, got %s", v.Type())
+				}
+			},
+		},
+		{
+			name: "map",
+			build: func() *model.Value {
+				inner := model.NewMapValue()
+				_ = inner.SetMapKey("nested", model.NewIntValue(1))
+				n := model.NewMapValue()
+				_ = n.SetMapKey("$args", inner)
+				return n
+			},
+			want: "node {\n  $args nested=1\n}\n",
+			check: func(t *testing.T, node *model.Value) {
+				inner, err := node.GetMapKey("$args")
+				if err != nil {
+					t.Fatalf("missing $args: %v", err)
+				}
+				assertMapIntValue(t, inner, "nested", 1)
+			},
+		},
+	}
+
+	w := newTestWriter(t)
+	r := newTestReader(t)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := model.NewMapValue()
+			if err := root.SetMapKey("node", tc.build()); err != nil {
+				t.Fatal(err)
+			}
+
+			out, err := w.Write(root)
+			if err != nil {
+				t.Fatalf("write error: %v", err)
+			}
+			if string(out) != tc.want {
+				t.Fatalf("got %q, want %q", string(out), tc.want)
+			}
+
+			roundTrip, err := r.Read(out)
+			if err != nil {
+				t.Fatalf("read back %q: %v", string(out), err)
+			}
+			node, err := roundTrip.GetMapKey("node")
+			if err != nil {
+				t.Fatalf("missing node after round-trip: %v", err)
+			}
+			tc.check(t, node)
+		})
+	}
+}
