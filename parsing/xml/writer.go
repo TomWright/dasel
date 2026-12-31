@@ -74,9 +74,9 @@ type xmlWriter struct {
 // Write writes a value to a byte slice.
 func (j *xmlWriter) Write(value *model.Value) ([]byte, error) {
 	// Write emits the synthetic root's children, so scalar roots would be
-	// discarded. Preserve their rejection while allowing nested scalars.
+	// discarded. Reject them here while allowing nested scalars.
 	switch value.Type() {
-	case model.TypeInt, model.TypeFloat, model.TypeBool:
+	case model.TypeString, model.TypeInt, model.TypeFloat, model.TypeBool:
 		return nil, fmt.Errorf("failed to convert to element: xml writer does not support value type: %s", value.Type())
 	}
 
