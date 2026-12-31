@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `unique()` now deduplicates scalar values in a single pass while preserving the first occurrence of each value.
 - Upgrade go-yaml from rc.7 to [v4.0.0](https://pkg.go.dev/go.yaml.in/yaml/v4@v4.0.0), the first stable v4 release.
 - Updated `gopkg.in/ini.v1` to v1.68.0, `github.com/zclconf/go-cty` to v1.20.0 and `github.com/alecthomas/kong` to v1.17.0.
 
