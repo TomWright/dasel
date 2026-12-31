@@ -165,28 +165,20 @@ func (v *Value) LessThanOrEqual(other *Value) (*Value, error) {
 
 // GreaterThan compares two values.
 func (v *Value) GreaterThan(other *Value) (*Value, error) {
-	lessThanOrEqual, err := v.LessThanOrEqual(other)
-	if err != nil {
-		return nil, err
-	}
-	boolValue, err := lessThanOrEqual.BoolValue()
-	if err != nil {
-		return nil, err
-	}
-	return NewValue(!boolValue), nil
+	// Reverse the operands instead of negating <=, since NaN is unordered.
+	return restoreOperandOrder(other.LessThan(v))
 }
 
 // GreaterThanOrEqual compares two values.
 func (v *Value) GreaterThanOrEqual(other *Value) (*Value, error) {
-	lessThan, err := v.LessThan(other)
-	if err != nil {
-		return nil, err
+	return restoreOperandOrder(other.LessThanOrEqual(v))
+}
+
+func restoreOperandOrder(result *Value, err error) (*Value, error) {
+	if e, ok := err.(ErrIncompatibleTypes); ok {
+		return nil, ErrIncompatibleTypes{A: e.B, B: e.A}
 	}
-	boolValue, err := lessThan.BoolValue()
-	if err != nil {
-		return nil, err
-	}
-	return NewValue(!boolValue), nil
+	return result, err
 }
 
 // EqualTypeValue compares two values of the same type.
