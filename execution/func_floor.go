@@ -31,7 +31,7 @@ var FuncFloor = NewFunc(
 		if err != nil {
 			return nil, fmt.Errorf("floor expects a numeric value: %w", err)
 		}
-		return model.NewIntValue(int64(math.Floor(v))), nil
+		return floatToInt(math.Floor(v))
 	},
 	ValidateArgsMax(1),
 )

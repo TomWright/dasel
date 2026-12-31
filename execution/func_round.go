@@ -31,7 +31,7 @@ var FuncRound = NewFunc(
 		if err != nil {
 			return nil, fmt.Errorf("round expects a numeric value: %w", err)
 		}
-		return model.NewIntValue(int64(math.Round(v))), nil
+		return floatToInt(math.Round(v))
 	},
 	ValidateArgsMax(1),
 )
