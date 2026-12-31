@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/tomwright/dasel/v3/model"
@@ -510,6 +511,10 @@ func TestValue_GreaterThan(t *testing.T) {
 			}
 		}
 	}
+	nan := model.NewFloatValue(math.NaN())
+	t.Run("NaN on the left", run(compareTestCase{a: nan, b: model.NewIntValue(0), exp: false}))
+	t.Run("NaN on the right", run(compareTestCase{a: model.NewIntValue(0), b: nan, exp: false}))
+	t.Run("both NaN", run(compareTestCase{a: nan, b: nan, exp: false}))
 	t.Run("int", func(t *testing.T) {
 		t.Run("less", run(compareTestCase{
 			a:   model.NewIntValue(1),
@@ -615,6 +620,10 @@ func TestValue_GreaterThanOrEqual(t *testing.T) {
 			}
 		}
 	}
+	nan := model.NewFloatValue(math.NaN())
+	t.Run("NaN on the left", run(compareTestCase{a: nan, b: model.NewIntValue(0), exp: false}))
+	t.Run("NaN on the right", run(compareTestCase{a: model.NewIntValue(0), b: nan, exp: false}))
+	t.Run("both NaN", run(compareTestCase{a: nan, b: nan, exp: false}))
 	t.Run("int", func(t *testing.T) {
 		t.Run("less", run(compareTestCase{
 			a:   model.NewIntValue(1),
@@ -700,6 +709,17 @@ func TestValue_GreaterThanOrEqual(t *testing.T) {
 			exp: true,
 		}))
 	})
+}
+
+func TestValue_GreaterComparisonErrorOrder(t *testing.T) {
+	left, right := model.NewIntValue(1), model.NewStringValue("a")
+	want := model.ErrIncompatibleTypes{A: left, B: right}
+	for _, compare := range []func(*model.Value) (*model.Value, error){left.GreaterThan, left.GreaterThanOrEqual} {
+		_, err := compare(right)
+		if err != want {
+			t.Errorf("expected incompatible types in operand order, got %v", err)
+		}
+	}
 }
 
 func TestValue_Compare(t *testing.T) {
