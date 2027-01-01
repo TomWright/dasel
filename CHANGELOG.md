@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The INI writer no longer writes a second copy of a dotted section. Reading `[server]` and `[server.tls]` keeps `server.tls` both at the top level and inside `server`, and writing that back out added `[server server.tls]` as well as `[server.tls]`. Only the top-level section is written now. A nested map whose name is not already a top-level section is still written ([#637](https://github.com/TomWright/dasel/issues/637)).
 - YAML sequences and mappings written in flow style (`[a, b]`, `{a: 1}`) keep that style when written back out, including when a query edits a different field. They used to be rewritten in block style. Selecting a flow sequence or mapping on its own (e.g. `dasel -i yaml 'key1'`) now prints it in flow style too ([#278](https://github.com/TomWright/dasel/issues/278)).
 - The INI reader no longer cuts a quoted value at a `;` or `#` inside the quotes. `a = "x ; y"` was read as `"x`, keeping the opening quote and dropping the rest; it is now read as `x ; y`. This comes from the `gopkg.in/ini.v1` update.
 - The readers trim a leading UTF-8 byte order mark, which some tools write at the start of a document. JSON and TOML rejected it, and CSV kept it in the first header name, so a CSV document with a BOM written back out had the mark in its header; the output no longer contains it. A byte order mark inside the document is data and is left alone.

@@ -31,7 +31,7 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 		AllowNestedValues: true,
 	})
 
-	if err := j.write(f, ini.DefaultSection, value); err != nil {
+	if err := j.write(f, ini.DefaultSection, value, value); err != nil {
 		return nil, err
 	}
 
@@ -44,7 +44,7 @@ func (j *iniWriter) Write(value *model.Value) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (j *iniWriter) write(f *ini.File, path string, value *model.Value) error {
+func (j *iniWriter) write(f *ini.File, path string, value *model.Value, root *model.Value) error {
 	section, err := f.NewSection(path)
 	if err != nil {
 		return fmt.Errorf("failed to create section %s: %w", path, err)
@@ -74,7 +74,18 @@ func (j *iniWriter) write(f *ini.File, path string, value *model.Value) error {
 				return fmt.Errorf("ini writer cannot represent slice values directly; consider using nested sections")
 
 			case value.IsMap():
-				if err := j.write(f, nextSectionName(s), value); err != nil {
+				// The reader keeps a dotted section in two places: at the top
+				// level and nested under its parent (#587). Writing the nested
+				// copy turns [server.tls] into a second [server server.tls].
+				// The top-level copy is written on its own, so skip this one.
+				if path != ini.DefaultSection && strings.HasPrefix(s, path+".") {
+					if exists, err := root.MapKeyExists(s); err != nil {
+						return err
+					} else if exists {
+						return nil
+					}
+				}
+				if err := j.write(f, nextSectionName(s), value, root); err != nil {
 					return err
 				}
 				return nil
